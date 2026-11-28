@@ -214,6 +214,14 @@ table.sens td { border-radius: 4px; }
   border: 1px solid var(--status-warn); color: var(--text-1);
   border-radius: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 12px;
 }
+.zone-legend {
+  display: flex; gap: 12px; flex-wrap: wrap; align-items: center;
+  font-size: 12px; color: var(--text-2); margin-bottom: 10px;
+  padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px;
+}
+.zone-legend .key { display: inline-flex; align-items: center; gap: 5px; }
+.zone-legend .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+
 /* 상권 신호등 */
 .signal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .signal-lamp { width: 18px; height: 18px; border-radius: 50%; flex: none; background: var(--axis); }

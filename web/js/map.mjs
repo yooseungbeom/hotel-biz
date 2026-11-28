@@ -1,11 +1,12 @@
 // 지도: MapLibre GL (CDN, 탭 첫 진입 시 지연 로드) + OSM 래스터 타일
 import { loadListings } from './data.mjs';
 import { CATS, catLabel } from './format.mjs';
+import { vworldKey, zoneTileUrl, zoneAt } from './vworld.mjs';
 
 const MAPLIBRE_VER = '4.7.1';
 let map = null;
 let loaded = false;
-const state = { cats: new Set(CATS.map((c) => c.id).filter((c) => c !== 'other')), showClosed: false };
+const state = { cats: new Set(CATS.map((c) => c.id).filter((c) => c !== 'other')), showClosed: false, zone: false };
 let allFeatures = null;
 
 function loadMapLibre() {
@@ -208,6 +209,42 @@ function refresh() {
   if (map?.getSource('acc')) map.getSource('acc').setData(filtered());
 }
 
+// ── 용도지역 오버레이 (브이월드 WMS) ────────────────────────
+const ZONE_LEGEND_HTML =
+  '<span class="key"><span class="swatch" style="background:#f6e27a"></span>주거</span>' +
+  '<span class="key"><span class="swatch" style="background:#f2a0c0"></span>상업</span>' +
+  '<span class="key"><span class="swatch" style="background:#b7a6d6"></span>공업</span>' +
+  '<span class="key"><span class="swatch" style="background:#bfe3b0"></span>녹지</span>' +
+  '<span class="key">관리·농림·자연환경보전 포함</span>' +
+  '<span class="key" style="margin-left:auto">점 없는 곳 클릭 = 지점 용도지역 조회 · 출처 브이월드</span>';
+
+function setZone(on) {
+  const legend = document.getElementById('zone-legend');
+  const btn = document.getElementById('map-zone');
+  const key = vworldKey();
+  if (on && !key) {
+    legend.innerHTML = '브이월드 인증키가 아직 설정되지 않았습니다 (web/js/vworld.mjs의 VWORLD_KEYS). 키 발급 후 사용할 수 있어요.';
+    legend.hidden = false;
+    btn.setAttribute('aria-pressed', 'false');
+    state.zone = false;
+    return;
+  }
+  state.zone = on;
+  btn.setAttribute('aria-pressed', on);
+  legend.innerHTML = ZONE_LEGEND_HTML;
+  legend.hidden = !on;
+  if (!map || !map.getLayer('clusters')) return; // 스타일 로드 전이면 load 핸들러에서 적용
+  if (on && !map.getSource('vworld-zone')) {
+    map.addSource('vworld-zone', { type: 'raster', tiles: [zoneTileUrl(key, location.hostname)], tileSize: 256 });
+    map.addLayer(
+      { id: 'vworld-zone', type: 'raster', source: 'vworld-zone', paint: { 'raster-opacity': 0.55 } },
+      'clusters', // 숙소 점·클러스터 아래에 깔기
+    );
+  } else if (map.getLayer('vworld-zone')) {
+    map.setLayoutProperty('vworld-zone', 'visibility', on ? 'visible' : 'none');
+  }
+}
+
 export async function initMapView() {
   if (loaded) return;
   loaded = true;
@@ -237,6 +274,7 @@ export async function initMapView() {
     closedBtn.setAttribute('aria-pressed', state.showClosed);
     refresh();
   });
+  document.getElementById('map-zone').addEventListener('click', () => setZone(!state.zone));
 
   const [listings] = await Promise.all([loadListings(), loadMapLibre()]).catch((e) => {
     container.innerHTML = `<div class="placeholder">지도 로드 실패: ${e.message}</div>`;
@@ -323,6 +361,20 @@ export async function initMapView() {
       map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
       map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
     }
+    // 용도지역 켠 상태에서 빈 곳 클릭 → 지점 용도지역명 조회
+    map.on('click', async (e) => {
+      if (!state.zone) return;
+      const key = vworldKey();
+      if (!key) return;
+      if (map.queryRenderedFeatures(e.point, { layers: ['clusters', 'points'] }).length) return;
+      const names = await zoneAt(e.lngLat.lng, e.lngLat.lat, key);
+      if (!names?.length) return;
+      new maplibregl.Popup({ offset: 6, focusAfterOpen: false })
+        .setLngLat(e.lngLat)
+        .setHTML(`<strong>용도지역</strong><br>${names.join('<br>')}`)
+        .addTo(map);
+    });
+    if (state.zone) setZone(true); // 로드 전에 토글해 둔 경우 적용
   });
 }
 
