@@ -26,6 +26,38 @@ function bindModal() {
 
 if (typeof document !== 'undefined') bindModal();
 
+/** 첫 방문·도움말 — 전체 기능 안내 */
+export function openGuide() {
+  $('modal-title').textContent = '사용 안내';
+  $('modal-body').innerHTML = `
+    <div class="guide">
+      <p>전국 숙박업 <b>인허가·방문자 데이터</b>로 "이 지역에서 숙박업이 될까"를 판단하는 도구입니다. 데이터는 매일 새벽 자동 갱신됩니다.</p>
+      <h4>📊 지역 분석</h4>
+      <ul>
+        <li>시도 → 시군구 → <b>동</b> 순서로 좁혀 보세요. <b>상권 신호등</b>이 폐업률·생존율·공급·방문자 수요를 종합 판정합니다 ('판정 기준 보기'로 기준 확인).</li>
+        <li><b>동까지 선택</b>하면 '영업 중 업종 구성' <b>막대를 눌러 숙소 목록</b>이 열립니다 — 숙소별 현재 요금 확인(네이버·야놀자·부킹닷컴)과 <b>요금 기록</b>까지 그 자리에서.</li>
+        <li>맨 아래 '이 지역 조건으로 수익 계산' 버튼으로 계산기에 지역 조건이 자동 입력됩니다.</li>
+      </ul>
+      <h4>🗺️ 지도</h4>
+      <ul>
+        <li>검색창에 <b>지역(마포구, 서교동)이나 업소명</b>을 입력하세요. 축소하면 시군구 묶음, 확대하면 숙소별 점(색=업종).</li>
+        <li>점을 누르면 상세 팝업 — 여기서도 요금 확인·기록이 됩니다. '폐업 포함'을 켜면 폐업 이력까지 보입니다.</li>
+        <li>'용도지역'은 숙박업 가능 입지(상업지역 등)를 겹쳐 보는 기능입니다 (인증키 발급 후 활성화).</li>
+      </ul>
+      <h4>🧮 수익 계산기</h4>
+      <ul>
+        <li>객실·요금·가동률·비용을 넣으면 월 순이익, 연 수익률, <b>손익분기 가동률</b>, 회수 기간, 민감도 표가 나옵니다.</li>
+        <li>'상세 설정(선택)'에서 직예약 비중·대출·세금까지 반영할 수 있어요.</li>
+        <li>요금 기록은 이 기기에만 저장되고, <b>'링크로 공유'</b>로 지인과 주고받으면 기록자별로 구분돼 합쳐집니다.</li>
+      </ul>
+      <h4>📱 폰에 설치</h4>
+      <ul><li>브라우저 메뉴 → <b>'홈 화면에 추가'</b>를 누르면 앱처럼 쓸 수 있습니다.</li></ul>
+      <button type="button" id="guide-start" class="btn" style="width:100%;margin-top:4px">시작하기</button>
+    </div>`;
+  show();
+  $('guide-start').addEventListener('click', closeModal);
+}
+
 /** 동·업종별 영업 중 숙소 목록 */
 export async function openPlaceList({ sido, sgg, dong, cat }) {
   backCtx = { sido, sgg, dong, cat };

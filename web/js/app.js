@@ -46,6 +46,17 @@ document.getElementById('btn-to-calc').addEventListener('click', () => {
 initCalc();
 initAnalysis();
 
+// 도움말 (첫 방문 시 자동 1회 + 헤더 버튼)
+document.getElementById('btn-help').addEventListener('click', () => {
+  import('./placelist.mjs').then((m) => m.openGuide());
+});
+try {
+  if (!localStorage.getItem('hotelbiz.guide.v1') && !location.hash.startsWith('#share=')) {
+    localStorage.setItem('hotelbiz.guide.v1', '1');
+    import('./placelist.mjs').then((m) => m.openGuide());
+  }
+} catch { /* 프라이빗 모드 등 */ }
+
 // 공유 링크로 들어온 경우: 요금 기록 가져오기
 if (location.hash.startsWith('#share=')) {
   const payload = location.hash.slice('#share='.length);

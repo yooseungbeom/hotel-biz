@@ -159,8 +159,21 @@ let ratesAuthor = '전체'; // 작성자 필터 (개별/합쳐 보기)
 function renderRates() {
   const all = readRates().sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.ts || '').localeCompare(a.ts || ''));
   const card = $('rates-card');
-  card.hidden = all.length === 0;
-  if (!all.length) return;
+  card.hidden = false;
+  if (!all.length) {
+    // 빈 상태: 처음 사용자에게 시작 방법 안내
+    $('rates-summary').textContent = '';
+    $('rates-actions').hidden = true;
+    $('rates-list').innerHTML =
+      '<div class="placeholder">아직 기록이 없습니다.<br>지역 분석에서 <b>동까지 선택</b> → 업종 막대 클릭 → 숙소를 골라 요금을 기록해 보세요.<br>' +
+      '<button type="button" class="btn ghost" id="go-analysis" style="margin-top:10px">지역 분석으로 이동</button></div>';
+    $('go-analysis').addEventListener('click', () => {
+      document.querySelector('[data-view="analysis"]').click();
+      window.scrollTo({ top: 0 });
+    });
+    return;
+  }
+  $('rates-actions').hidden = false;
   const authors = authorsOf(all);
   if (ratesAuthor !== '전체' && !authors.some((a) => a.by === ratesAuthor)) ratesAuthor = '전체';
   const list = ratesAuthor === '전체' ? all : all.filter((r) => (r.by || '미지정') === ratesAuthor);

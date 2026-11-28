@@ -15,6 +15,7 @@
   <header class="topbar">
     <h1>숙박업 분석</h1>
     <span class="updated" id="data-updated"></span>
+    <button class="theme" id="btn-help" title="사용 안내">도움말</button>
     <button class="theme" id="theme-toggle" title="테마 전환">테마</button>
   </header>
 
@@ -44,6 +45,17 @@
       <div class="card" id="card-signal">
         <h2>상권 신호등 <span class="hint">· "이 지역에서 될까" 종합 판정</span></h2>
         <div id="signal-box"></div>
+        <details class="note" style="margin-top:10px">
+          <summary style="cursor:pointer">판정 기준 보기</summary>
+          <div style="margin-top:6px; line-height:1.7">
+            · 최근 5년 폐업률: 12% 미만 좋음 / 25% 초과 위험<br>
+            · 개업 후 5년 생존율: 75% 초과 좋음 / 55% 미만 위험 (표본 20곳 미만이면 판정 보류)<br>
+            · 공급 추세: 최근 3년 순증(신규−폐업)이 영업 수의 +15% 넘으면 경쟁 심화 주의, −5% 밑이면 시장 축소 주의<br>
+            · 방문자 증감(전년): +3% 초과 좋음 / −5% 미만 위험<br>
+            · 외지인·외국인 비중: 50% 초과 좋음 / 25% 미만 위험<br>
+            종합은 지표들의 평균으로, 전국 분포를 참고한 휴리스틱 기준이라 참고용입니다.
+          </div>
+        </details>
       </div>
 
       <div class="tiles" id="stat-tiles"></div>
@@ -157,10 +169,12 @@
       <div class="card" id="rates-card" hidden>
         <h2>요금 조사 기록 <span class="hint" id="rates-summary"></span></h2>
         <div id="rates-list"></div>
-        <div class="btn-row" style="margin-top:10px">
-          <button class="btn ghost" id="btn-share-rates">링크로 공유 (카톡 등)</button>
+        <div id="rates-actions">
+          <div class="btn-row" style="margin-top:10px">
+            <button class="btn ghost" id="btn-share-rates">링크로 공유 (카톡 등)</button>
+          </div>
+          <p class="note" style="margin:8px 0 0">링크 하나에 기록 전체가 담겨 전송됩니다. 받은 사람이 열면 자기 기기에 합쳐져요.</p>
         </div>
-        <p class="note" style="margin:8px 0 0">링크 하나에 기록 전체가 담겨 전송됩니다. 받은 사람이 열면 자기 기기에 합쳐져요.</p>
       </div>
 
       <div class="btn-row">

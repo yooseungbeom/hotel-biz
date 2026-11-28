@@ -223,6 +223,13 @@ table.sens td { border-radius: 4px; }
 .zone-legend .key { display: inline-flex; align-items: center; gap: 5px; }
 .zone-legend .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 
+/* 사용 안내 (도움말 모달) */
+.guide { font-size: 13.5px; line-height: 1.6; }
+.guide p { margin: 0 0 10px; }
+.guide h4 { margin: 14px 0 6px; font-size: 13.5px; }
+.guide ul { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
+.guide b { color: var(--accent); }
+
 /* 업종 구성 차트 탭 안내 */
 .tap-hint {
   display: flex; align-items: center; gap: 8px;
