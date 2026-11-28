@@ -1,0 +1,18 @@
+{
+  "name": "hotel-biz",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "숙박업 상권 분석 · 수익 계산 개인용 도구 (전국 인허가 데이터 기반)",
+  "scripts": {
+    "probe": "node collector/probe.mjs",
+    "collect": "node collector/collect.mjs",
+    "test": "node --test \"tests/**/*.test.mjs\""
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "proj4": "^2.11.0"
+  }
+}

@@ -1,0 +1,73 @@
+// 지역 집계 (전국/시도/시군구/동) — collect와 reaggregate가 공유
+export const YEAR_MIN = new Date().getFullYear() - 14; // 최근 15년
+
+function newAgg() {
+  return { open: {}, closed: {}, susp: {}, roomsSum: {}, roomsN: {}, opensByYear: {}, closesByYear: {}, dong: {}, surv: {} };
+}
+function bump(obj, key, n = 1) { obj[key] = (obj[key] || 0) + n; }
+
+export function yearsBetween(a, b) {
+  return (new Date(b) - new Date(a)) / (365.25 * 24 * 3600 * 1000);
+}
+
+export function aggregate(records) {
+  const sido = {};
+  const sgg = {};
+  const dongBySgg = {}; // '시도|시군구' → { 동: Agg } (시군구별 파일로 분할 저장)
+  const nat = newAgg(); // 전국
+  const cutoff5 = new Date();
+  cutoff5.setFullYear(cutoff5.getFullYear() - 5);
+  const cutoff5s = cutoff5.toISOString().slice(0, 10);
+
+  for (const r of records) {
+    if (r.dup) continue;
+    const targets = [nat];
+    if (r.sido) targets.push(sido[r.sido] ??= newAgg());
+    if (r.sido && r.sgg) targets.push(sgg[`${r.sido}|${r.sgg}`] ??= newAgg());
+    if (r.sido && r.sgg && r.dong) targets.push((dongBySgg[`${r.sido}|${r.sgg}`] ??= {})[r.dong] ??= newAgg());
+    const openYear = r.open ? Number(r.open.slice(0, 4)) : null;
+    const closeYear = r.close ? Number(r.close.slice(0, 4)) : null;
+    for (const a of targets) {
+      if (r.status === 'open') bump(a.open, r.cat);
+      else if (r.status === 'closed') bump(a.closed, r.cat);
+      else if (r.status === 'suspended') bump(a.susp, r.cat);
+      if (r.status === 'open' && r.rooms) {
+        bump(a.roomsSum, r.cat, r.rooms);
+        bump(a.roomsN, r.cat);
+      }
+      if (openYear && openYear >= YEAR_MIN) bump(a.opensByYear[openYear] ??= {}, r.cat);
+      if (closeYear && closeYear >= YEAR_MIN && r.status === 'closed') bump(a.closesByYear[closeYear] ??= {}, r.cat);
+      if (r.status === 'open' && r.dong) bump(a.dong[r.dong] ??= {}, r.cat);
+      // 5년 생존율: 개업한 지 5년 이상 지난 코호트
+      if (r.open && r.open <= cutoff5s) {
+        const s = (a.surv[r.cat] ??= { n: 0, alive: 0 });
+        s.n++;
+        if (!r.close || yearsBetween(r.open, r.close) >= 5) s.alive++;
+      }
+    }
+  }
+  // dong 목록은 시군구 단위에서만 의미 — sido/전국/동집계 자신에서는 제거해 용량 절약
+  for (const a of [nat, ...Object.values(sido)]) delete a.dong;
+  for (const dongs of Object.values(dongBySgg)) for (const a of Object.values(dongs)) delete a.dong;
+  // 시군구 dong은 영업 합 상위 12개만
+  for (const a of Object.values(sgg)) {
+    const entries = Object.entries(a.dong).map(([d, byCat]) => [d, byCat, Object.values(byCat).reduce((x, y) => x + y, 0)]);
+    entries.sort((x, y) => y[2] - x[2]);
+    a.dong = Object.fromEntries(entries.slice(0, 12).map(([d, byCat]) => [d, byCat]));
+  }
+  return { nat, sido, sgg, dongBySgg };
+}
+
+/** 집계 결과를 web/data에 기록 */
+import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+
+export function writeAggregates(OUT, generated, { nat, sido, sgg, dongBySgg }) {
+  writeFileSync(join(OUT, 'regions.json'), JSON.stringify({ generated, yearMin: YEAR_MIN, nat, sido, sgg }));
+  const dongDir = join(OUT, 'dong');
+  rmSync(dongDir, { recursive: true, force: true }); // 폐지된 지역 파일 잔존 방지
+  mkdirSync(dongDir, { recursive: true });
+  for (const [key, dongs] of Object.entries(dongBySgg)) {
+    writeFileSync(join(dongDir, `${key.replace('|', '__')}.json`), JSON.stringify({ generated, dongs }));
+  }
+}

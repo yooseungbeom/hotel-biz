@@ -1,0 +1,331 @@
+// 지도: MapLibre GL (CDN, 탭 첫 진입 시 지연 로드) + OSM 래스터 타일
+import { loadListings } from './data.mjs';
+import { CATS, catLabel } from './format.mjs';
+
+const MAPLIBRE_VER = '4.7.1';
+let map = null;
+let loaded = false;
+const state = { cats: new Set(CATS.map((c) => c.id).filter((c) => c !== 'other')), showClosed: false };
+let allFeatures = null;
+
+function loadMapLibre() {
+  if (window.maplibregl) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = `https://unpkg.com/maplibre-gl@${MAPLIBRE_VER}/dist/maplibre-gl.css`;
+    document.head.appendChild(css);
+    const s = document.createElement('script');
+    s.src = `https://unpkg.com/maplibre-gl@${MAPLIBRE_VER}/dist/maplibre-gl.js`;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('maplibre 로드 실패'));
+    document.head.appendChild(s);
+  });
+}
+
+const cssColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#888';
+
+function buildFeatures(listings) {
+  const { idx, rows } = listings;
+  const feats = [];
+  for (const r of rows) {
+    const lng = r[idx.lng], lat = r[idx.lat];
+    if (lng == null || lat == null) continue;
+    feats.push({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [lng, lat] },
+      properties: {
+        name: r[idx.name], cat: r[idx.cat], status: r[idx.status],
+        open: r[idx.open], close: r[idx.close], rooms: r[idx.rooms], addr: r[idx.addr],
+      },
+    });
+  }
+  return feats;
+}
+
+// ── 지역 검색 색인 (좌표 평균 중심점, 외부 지오코더 불필요) ──
+const LEVEL_LABEL = { sido: '시도', sgg: '시군구', dong: '동·읍·면' };
+const LEVEL_ZOOM = { sido: 9, sgg: 11.8, dong: 14 };
+
+function buildRegionIndex(listings) {
+  const { idx, rows } = listings;
+  const acc = new Map();
+  const add = (level, label, keys, lng, lat) => {
+    let e = acc.get(label);
+    if (!e) acc.set(label, (e = { level, label, keys, sumLng: 0, sumLat: 0, n: 0 }));
+    e.sumLng += lng;
+    e.sumLat += lat;
+    e.n++;
+  };
+  const norm = (s) => s.replace(/\s+/g, '');
+  for (const r of rows) {
+    const lng = r[idx.lng], lat = r[idx.lat];
+    if (lng == null || lat == null) continue;
+    const sido = r[idx.sido], sgg = r[idx.sgg], dong = r[idx.dong];
+    if (!sido) continue;
+    add('sido', sido, [sido], lng, lat);
+    if (sgg) add('sgg', `${sido} ${sgg}`, [norm(sgg), norm(sido + sgg)], lng, lat);
+    if (sgg && dong) add('dong', `${sido} ${sgg} ${dong}`, [norm(dong), norm(sgg + dong)], lng, lat);
+  }
+  return [...acc.values()].map((e) => ({
+    level: e.level, label: e.label, keys: e.keys, n: e.n,
+    center: [e.sumLng / e.n, e.sumLat / e.n],
+  }));
+}
+
+function searchRegions(index, q) {
+  const nq = q.replace(/\s+/g, '');
+  if (nq.length < 1) return [];
+  const rank = { sido: 0, sgg: 1, dong: 2 };
+  const scored = [];
+  for (const e of index) {
+    let best = null;
+    for (const k of e.keys) {
+      if (k === nq) best = 0;
+      else if (k.startsWith(nq)) best = Math.min(best ?? 9, 1);
+      else if (k.includes(nq)) best = Math.min(best ?? 9, 2);
+    }
+    if (best != null) scored.push([best, rank[e.level], -e.n, e]);
+  }
+  scored.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  return scored.slice(0, 5).map((s) => s[3]);
+}
+
+function buildPlaceIndex(features) {
+  return features
+    .filter((f) => f.properties.name)
+    .map((f) => ({ f, nn: f.properties.name.replace(/\s+/g, '') }));
+}
+
+function searchPlaces(places, q) {
+  const nq = q.replace(/\s+/g, '');
+  if (nq.length < 2) return []; // 업소명은 2자부터
+  const scored = [];
+  for (const p of places) {
+    let s = null;
+    if (p.nn === nq) s = 0;
+    else if (p.nn.startsWith(nq)) s = 1;
+    else if (p.nn.includes(nq)) s = 2;
+    if (s != null) scored.push([s, p.f.properties.status === 'open' ? 0 : 1, p.nn.length, p.f]);
+  }
+  scored.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  return scored.slice(0, 6).map((x) => x[3]);
+}
+
+function placePopup(f) {
+  const p = f.properties;
+  const statusLabel = p.status === 'open' ? '영업 중' : p.status === 'closed' ? `폐업${p.close ? ` (${p.close})` : ''}` : '휴업';
+  return (
+    `<strong>${p.name || '(상호 없음)'}</strong><br>` +
+    `${catLabel(p.cat)} · ${statusLabel}<br>` +
+    (p.rooms ? `객실 ${p.rooms}실<br>` : '') +
+    (p.open ? `인허가 ${p.open}<br>` : '') +
+    `<span style="color:#888">${p.addr || ''}</span>`
+  );
+}
+
+function initSearch(regionIndex, places) {
+  const input = document.getElementById('map-search-input');
+  const box = document.getElementById('map-search-results');
+  let results = [];
+  let active = -1;
+  input.disabled = false;
+
+  const close = () => { box.hidden = true; active = -1; };
+  const go = (e) => {
+    close();
+    if (e.kind === 'region') {
+      input.value = e.label;
+      map?.flyTo({ center: e.center, zoom: LEVEL_ZOOM[e.level], duration: 1200 });
+    } else {
+      const f = e.feature;
+      input.value = f.properties.name;
+      // 폐업 숙소를 선택하면 폐업 표시를 켜서 점이 보이게
+      if (f.properties.status !== 'open' && !state.showClosed) {
+        state.showClosed = true;
+        document.getElementById('map-show-closed').setAttribute('aria-pressed', 'true');
+        refresh();
+      }
+      map?.flyTo({ center: f.geometry.coordinates, zoom: 15.5, duration: 1200 });
+      if (window.maplibregl && map) {
+        new maplibregl.Popup({ offset: 10, closeOnClick: false, focusAfterOpen: false })
+          .setLngLat(f.geometry.coordinates)
+          .setHTML(placePopup(f))
+          .addTo(map);
+      }
+    }
+  };
+  const renderList = () => {
+    if (!results.length) { close(); return; }
+    box.innerHTML = results
+      .map((e, i) => {
+        const cls = i === active ? 'active' : '';
+        if (e.kind === 'region') {
+          return `<button type="button" data-i="${i}" class="${cls}">
+             <span class="lvl">${LEVEL_LABEL[e.level]}</span>${e.label}
+             <span class="cnt">${e.n.toLocaleString('ko-KR')}곳</span></button>`;
+        }
+        const p = e.feature.properties;
+        return `<button type="button" data-i="${i}" class="${cls}">
+           <span class="lvl">업소</span>${p.name}
+           <span class="cnt">${catLabel(p.cat)}${p.status === 'open' ? '' : ' · 폐업'} · ${(p.addr || '').split(' ').slice(0, 2).join(' ')}</span></button>`;
+      })
+      .join('');
+    box.hidden = false;
+    box.querySelectorAll('button').forEach((b) =>
+      b.addEventListener('pointerdown', (ev) => { ev.preventDefault(); go(results[Number(b.dataset.i)]); }),
+    );
+  };
+  input.addEventListener('input', () => {
+    const q = input.value.trim();
+    results = [
+      ...searchRegions(regionIndex, q).map((e) => ({ kind: 'region', ...e })),
+      ...searchPlaces(places, q).map((f) => ({ kind: 'place', feature: f })),
+    ];
+    active = -1;
+    renderList();
+  });
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown') { active = Math.min(active + 1, results.length - 1); renderList(); ev.preventDefault(); }
+    else if (ev.key === 'ArrowUp') { active = Math.max(active - 1, 0); renderList(); ev.preventDefault(); }
+    else if (ev.key === 'Enter' && results.length) { go(results[Math.max(0, active)]); }
+    else if (ev.key === 'Escape') close();
+  });
+  input.addEventListener('blur', () => setTimeout(close, 150));
+  input.addEventListener('focus', () => { if (results.length) renderList(); });
+}
+
+function filtered() {
+  return {
+    type: 'FeatureCollection',
+    features: allFeatures.filter(
+      (f) => state.cats.has(f.properties.cat) && (state.showClosed || f.properties.status === 'open'),
+    ),
+  };
+}
+
+function refresh() {
+  if (map?.getSource('acc')) map.getSource('acc').setData(filtered());
+}
+
+export async function initMapView() {
+  if (loaded) return;
+  loaded = true;
+  const container = document.getElementById('map-container');
+  container.innerHTML = '<div class="placeholder">지도를 불러오는 중…</div>';
+
+  // 업종 칩
+  const chipBox = document.getElementById('map-cat-chips');
+  chipBox.innerHTML = '';
+  for (const c of CATS) {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.style.setProperty('--dot', `var(--cat-${c.id})`);
+    b.setAttribute('aria-pressed', state.cats.has(c.id));
+    b.innerHTML = `<span class="dot"></span>${c.label}`;
+    b.addEventListener('click', () => {
+      if (state.cats.has(c.id)) state.cats.delete(c.id);
+      else state.cats.add(c.id);
+      b.setAttribute('aria-pressed', state.cats.has(c.id));
+      refresh();
+    });
+    chipBox.appendChild(b);
+  }
+  const closedBtn = document.getElementById('map-show-closed');
+  closedBtn.addEventListener('click', () => {
+    state.showClosed = !state.showClosed;
+    closedBtn.setAttribute('aria-pressed', state.showClosed);
+    refresh();
+  });
+
+  const [listings] = await Promise.all([loadListings(), loadMapLibre()]).catch((e) => {
+    container.innerHTML = `<div class="placeholder">지도 로드 실패: ${e.message}</div>`;
+    return [null];
+  });
+  if (!listings) {
+    container.innerHTML = '<div class="placeholder">숙소 데이터가 아직 없습니다. 수집 후 다시 열어주세요.</div>';
+    return;
+  }
+  allFeatures = buildFeatures(listings);
+  initSearch(buildRegionIndex(listings), buildPlaceIndex(allFeatures));
+  container.innerHTML = '';
+
+  map = new maplibregl.Map({
+    container,
+    style: {
+      version: 8,
+      glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
+      sources: {
+        osm: {
+          type: 'raster',
+          tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+          tileSize: 256,
+          attribution: '© OpenStreetMap contributors',
+        },
+      },
+      layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
+    },
+    center: [127.8, 36.3],
+    zoom: 6,
+    attributionControl: { compact: true },
+  });
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
+  map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: false }));
+
+  map.on('load', () => {
+    const catColorExpr = [
+      'match', ['get', 'cat'],
+      'motel', cssColor('--cat-motel'),
+      'hotel', cssColor('--cat-hotel'),
+      'hostel', cssColor('--cat-hostel'),
+      'stay', cssColor('--cat-stay'),
+      'living', cssColor('--cat-living'),
+      cssColor('--cat-other'),
+    ];
+    map.addSource('acc', { type: 'geojson', data: filtered(), cluster: true, clusterMaxZoom: 12, clusterRadius: 46 });
+    map.addLayer({
+      id: 'clusters', type: 'circle', source: 'acc', filter: ['has', 'point_count'],
+      paint: {
+        'circle-color': cssColor('--accent'),
+        'circle-opacity': 0.78,
+        'circle-radius': ['step', ['get', 'point_count'], 14, 50, 18, 200, 23, 1000, 29],
+        'circle-stroke-width': 2,
+        'circle-stroke-color': '#ffffff',
+      },
+    });
+    map.addLayer({
+      id: 'cluster-count', type: 'symbol', source: 'acc', filter: ['has', 'point_count'],
+      layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11, 'text-font': ['Open Sans Semibold'] },
+      paint: { 'text-color': '#ffffff' },
+    });
+    map.addLayer({
+      id: 'points', type: 'circle', source: 'acc', filter: ['!', ['has', 'point_count']],
+      paint: {
+        'circle-color': catColorExpr,
+        'circle-radius': 6,
+        'circle-opacity': ['case', ['==', ['get', 'status'], 'open'], 0.92, 0.45],
+        'circle-stroke-width': 1.5,
+        'circle-stroke-color': '#ffffff',
+      },
+    });
+    map.on('click', 'clusters', async (e) => {
+      const f = map.queryRenderedFeatures(e.point, { layers: ['clusters'] })[0];
+      const zoom = await map.getSource('acc').getClusterExpansionZoom(f.properties.cluster_id);
+      map.easeTo({ center: f.geometry.coordinates, zoom });
+    });
+    map.on('click', 'points', (e) => {
+      new maplibregl.Popup({ offset: 10 })
+        .setLngLat(e.features[0].geometry.coordinates)
+        .setHTML(placePopup(e.features[0]))
+        .addTo(map);
+    });
+    for (const layer of ['clusters', 'points']) {
+      map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
+      map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
+    }
+  });
+}
+
+export function resizeMap() {
+  map?.resize();
+}

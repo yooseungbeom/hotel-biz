@@ -1,0 +1,87 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { classify, mapStatus, parseRegion, toWgs84, normalize, dedupeKey } from '../collector/normalize.mjs';
+
+test('분류: 관광숙박업 세부업종', () => {
+  assert.equal(classify('tourist', { TOUR_LDGBIZ_DTL_NM: '호스텔업' }), 'hostel');
+  assert.equal(classify('tourist', { TOUR_LDGBIZ_DTL_NM: '관광호텔업' }), 'hotel');
+  assert.equal(classify('tourist', { TOUR_LDGBIZ_DTL_NM: '소형호텔업' }), 'hotel');
+  assert.equal(classify('tourist', { TOUR_LDGBIZ_DTL_NM: '휴양콘도미니엄업' }), null); // 제외
+  assert.equal(classify('tourist', { TOUR_LDGBIZ_DTL_NM: '' }), 'other');
+});
+
+test('분류: 숙박업 세부업종', () => {
+  assert.equal(classify('lodging', { BZSTAT_SE_NM: '여관업' }), 'motel');
+  assert.equal(classify('lodging', { BZSTAT_SE_NM: '여인숙업' }), 'motel');
+  assert.equal(classify('lodging', { BZSTAT_SE_NM: '일반호텔' }), 'hotel');
+  assert.equal(classify('lodging', { BZSTAT_SE_NM: '숙박업(생활)' }), 'living');
+  assert.equal(classify('lodging', { SNTTN_BZSTAT_NM: '생활숙박업' }), 'living');
+});
+
+test('분류: 스테이 계열은 업종 자체로', () => {
+  for (const svc of ['rural', 'hanok', 'pension', 'foreign']) {
+    assert.equal(classify(svc, {}), 'stay');
+  }
+});
+
+test('영업 상태 매핑', () => {
+  assert.equal(mapStatus({ SALS_STTS_CD: '01', SALS_STTS_NM: '영업/정상' }), 'open');
+  assert.equal(mapStatus({ SALS_STTS_CD: '03', SALS_STTS_NM: '폐업' }), 'closed');
+  assert.equal(mapStatus({ SALS_STTS_CD: '', SALS_STTS_NM: '휴업' }), 'suspended');
+  assert.equal(mapStatus({ SALS_STTS_CD: '', SALS_STTS_NM: '직권말소' }), 'closed');
+});
+
+test('지역 파싱', () => {
+  assert.deepEqual(parseRegion('경기도 수원시 팔달구 매교동 65-2'), { sido: '경기', sgg: '수원시 팔달구', dong: '매교동' });
+  assert.deepEqual(parseRegion('경상남도 남해군 미조면 송정리 1173'), { sido: '경남', sgg: '남해군', dong: '미조면' });
+  assert.deepEqual(parseRegion('서울특별시 마포구 서교동 371-8'), { sido: '서울', sgg: '마포구', dong: '서교동' });
+  assert.deepEqual(parseRegion('세종특별자치시 조치원읍 원리 88'), { sido: '세종', sgg: '세종시', dong: '조치원읍' });
+  assert.deepEqual(parseRegion('제주특별자치도 제주시 한경면 조수리 3773'), { sido: '제주', sgg: '제주시', dong: '한경면' });
+  assert.equal(parseRegion(''), null);
+});
+
+test('좌표 변환: EPSG:5174 → WGS84 (서울 시청 부근)', () => {
+  // 중부원점 기준 서울 일대 좌표가 위경도 범위로 떨어지는지
+  const c = toWgs84(198000, 452000);
+  assert.ok(c, '변환 결과가 있어야 함');
+  const [lng, lat] = c;
+  assert.ok(lat > 37.3 && lat < 37.8, `lat=${lat}`);
+  assert.ok(lng > 126.7 && lng < 127.3, `lng=${lng}`);
+});
+
+test('좌표 변환: 제주(음수 y)도 정상 범위', () => {
+  const c = toWgs84(127122.755833379, -21951.0868215398);
+  assert.ok(c);
+  assert.ok(c[1] > 33 && c[1] < 33.6, `lat=${c[1]}`);
+});
+
+test('좌표 변환: 불량 좌표는 null', () => {
+  assert.equal(toWgs84('', ''), null);
+  assert.equal(toWgs84(0, 0), null);
+  assert.equal(toWgs84(99999999, 99999999), null);
+});
+
+test('normalize: 숙박업 객실수 = 한실+양실', () => {
+  const rec = normalize('lodging', {
+    MNG_NO: 'X', BPLC_NM: '테스트장', BZSTAT_SE_NM: '여관업',
+    SALS_STTS_CD: '01', SALS_STTS_NM: '영업/정상',
+    LCPMT_YMD: '2020-01-01', CLSBIZ_YMD: '',
+    CRD_INFO_X: 198000, CRD_INFO_Y: 452000,
+    KSRM_CNT: '3', WSRM_CNT: '12',
+    LOTNO_ADDR: '서울특별시 마포구 서교동 371-8', ROAD_NM_ADDR: '서울특별시 마포구 양화로 100',
+  });
+  assert.equal(rec.rooms, 15);
+  assert.equal(rec.cat, 'motel');
+  assert.equal(rec.sgg, '마포구');
+  assert.equal(rec.addr, '서울특별시 마포구 양화로 100');
+});
+
+test('normalize: 제외 업종은 null', () => {
+  assert.equal(normalize('tourist', { TOUR_LDGBIZ_DTL_NM: '휴양콘도미니엄업' }), null);
+});
+
+test('dedupeKey: 공백·괄호 무시', () => {
+  const a = dedupeKey({ addr: '서울특별시 마포구 양화로 100 (서교동)', name: '호텔 마포' });
+  const b = dedupeKey({ addr: '서울특별시 마포구 양화로 100', name: '호텔마포' });
+  assert.equal(a, b);
+});

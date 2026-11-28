@@ -1,0 +1,62 @@
+// 데이터 로딩 (수집기가 생성한 정적 파일)
+let regions = null;
+let meta = null;
+let listingsPromise = null;
+
+export async function loadCore() {
+  if (regions && meta) return { regions, meta };
+  try {
+    const [r, m] = await Promise.all([
+      fetch('data/regions.json').then((x) => (x.ok ? x.json() : null)),
+      fetch('data/meta.json').then((x) => (x.ok ? x.json() : null)),
+    ]);
+    regions = r;
+    meta = m;
+  } catch {
+    regions = null;
+    meta = null;
+  }
+  return { regions, meta };
+}
+
+export function loadListings() {
+  listingsPromise ??= fetch('data/listings.json')
+    .then((x) => (x.ok ? x.json() : null))
+    .then((j) => {
+      if (!j) return null;
+      const idx = Object.fromEntries(j.fields.map((f, i) => [f, i]));
+      return { idx, rows: j.rows, generated: j.generated };
+    })
+    .catch(() => null);
+  return listingsPromise;
+}
+
+/** 동 단위 집계: 시군구별 파일을 필요할 때만 로드 */
+const dongCache = new Map();
+export function loadDong(sido, sgg) {
+  const key = `${sido}__${sgg}`;
+  if (!dongCache.has(key)) {
+    dongCache.set(
+      key,
+      fetch(`data/dong/${encodeURIComponent(key)}.json`)
+        .then((x) => (x.ok ? x.json() : null))
+        .catch(() => null),
+    );
+  }
+  return dongCache.get(key);
+}
+
+/** 집계 접근 도우미 */
+export function getAgg(reg, sido, sgg) {
+  if (!reg) return null;
+  if (!sido || sido === '전국') return reg.nat;
+  if (!sgg || sgg === '전체') return reg.sido?.[sido] ?? null;
+  return reg.sgg?.[`${sido}|${sgg}`] ?? null;
+}
+
+export function sumBy(obj, cats) {
+  if (!obj) return 0;
+  let s = 0;
+  for (const c of cats) s += obj[c] || 0;
+  return s;
+}
