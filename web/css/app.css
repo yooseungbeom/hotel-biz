@@ -223,6 +223,22 @@ table.sens td { border-radius: 4px; }
 .zone-legend .key { display: inline-flex; align-items: center; gap: 5px; }
 .zone-legend .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 
+/* 업종 구성 차트 탭 안내 */
+.tap-hint {
+  display: flex; align-items: center; gap: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-1));
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 10px; padding: 8px 12px; margin: 2px 0 10px;
+  font-size: 13px; line-height: 1.45;
+}
+.tap-hint b { color: var(--accent); }
+.tap-hint .ico { font-size: 16px; flex: none; }
+.tap-hint.dim {
+  background: none; border-style: dashed; border-color: var(--axis);
+  color: var(--text-2);
+}
+.tap-hint.dim b { color: var(--text-1); }
+
 /* 숙소 목록·요금 기록 모달 */
 .modal-backdrop {
   position: fixed; inset: 0; z-index: 60;

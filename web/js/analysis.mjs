@@ -309,10 +309,24 @@ function renderYearly(agg, cats) {
 
 function renderCatMix(agg) {
   const elBox = document.getElementById('chart-cats');
-  const hint = document.getElementById('cats-hint');
-  if (!agg) { elBox.innerHTML = '<div class="placeholder">데이터 없음</div>'; if (hint) hint.textContent = ''; return; }
+  const hint = document.getElementById('cats-tap-hint');
   const atDong = state.dong !== '전체';
-  if (hint) hint.textContent = atDong ? '· 막대를 누르면 숙소 목록·요금 기록' : '';
+  if (!agg) {
+    elBox.innerHTML = '<div class="placeholder">데이터 없음</div>';
+    hint.hidden = true;
+    return;
+  }
+  if (atDong) {
+    hint.className = 'tap-hint';
+    hint.innerHTML = '<span class="ico">👆</span><span><b>막대를 누르면</b> 그 업종의 숙소 목록이 열립니다 — 숙소별 <b>현재 요금 확인</b>(네이버·야놀자·부킹닷컴)과 <b>요금 기록</b>까지 바로.</span>';
+    hint.hidden = false;
+  } else if (state.sgg !== '전체') {
+    hint.className = 'tap-hint dim';
+    hint.innerHTML = '<span class="ico">💡</span><span>동·읍·면까지 선택하면 막대를 눌러 <b>숙소 목록·요금 기록</b>을 쓸 수 있어요.</span>';
+    hint.hidden = false;
+  } else {
+    hint.hidden = true;
+  }
   const items = CATS
     .map((c) => ({
       label: c.label,
