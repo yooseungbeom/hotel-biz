@@ -229,6 +229,7 @@ table.sens td { border-radius: 4px; }
   background: rgba(0, 0, 0, 0.45);
   display: flex; align-items: center; justify-content: center; padding: 16px;
 }
+.modal-backdrop[hidden] { display: none; } /* display:flex가 hidden을 덮지 않도록 */
 .modal {
   background: var(--surface-1); color: var(--text-1);
   border: 1px solid var(--border); border-radius: 14px;
