@@ -2,12 +2,19 @@
 // 가격을 서버로 수집하지 않음 — 사용자가 직접 보고 적는 구조라 약관 문제 없음.
 
 // ── 딥링크 ─────────────────────────────────────────────────
-export function deepLinks(name, region = '') {
-  const q = encodeURIComponent(`${name} ${region}`.trim());
-  const n = encodeURIComponent(name.trim());
+/** 검색에 쓸 지역 키워드: '천안시 서북구'→'천안', '마포구'→'마포구' (예약사이트 표기 관행) */
+export function regionKeyword(sgg = '') {
+  const t = sgg.trim().split(' ')[0];
+  return t.endsWith('시') && t.length > 2 ? t.slice(0, -1) : t;
+}
+
+export function deepLinks(name, sgg = '') {
+  const kw = `${regionKeyword(sgg)} ${name}`.trim();
+  const q = encodeURIComponent(kw);
   return [
     { label: '네이버', url: `https://search.naver.com/search.naver?query=${q}` },
-    { label: '야놀자', url: `https://www.yanolja.com/search/${n}` },
+    { label: '야놀자', url: `https://www.yanolja.com/search/${q}` }, // NOL 검색으로 자동 연결
+    { label: '여기어때', url: `https://www.yeogi.com/domestic-accommodations?keyword=${q}` },
     { label: '부킹닷컴', url: `https://www.booking.com/searchresults.ko.html?ss=${q}` },
   ];
 }

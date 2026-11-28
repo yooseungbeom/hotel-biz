@@ -104,6 +104,7 @@ export function openPlaceDetail(p, fromList = false) {
     <div class="deep-links">현재 요금 보기:
       ${links.map((l) => `<a href="${l.url}" target="_blank" rel="noopener noreferrer">${l.label} ↗</a>`).join('')}
     </div>
+    <p class="sub" style="margin:0 0 4px">상호는 인허가 기준이라 예약사이트 이름과 다를 수 있어요. 결과가 안 맞으면 지역+호텔명으로 직접 검색해 보세요.</p>
     <form id="rate-form" class="rate-form">
       <label>날짜<input type="date" id="rf-date" value="${todayStr}" required /></label>
       <label>룸타입<input type="text" id="rf-room" placeholder="스탠다드" /></label>

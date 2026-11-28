@@ -2,12 +2,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deepLinks, summarizeRates, ratesForPlace, encodeShare, decodeShare } from '../web/js/rates.mjs';
 
-test('deepLinks: 3개 사이트, 이름+지역 인코딩', () => {
+test('deepLinks: 4개 사이트, 지역 키워드+상호 인코딩', () => {
   const links = deepLinks('호텔 한강', '마포구');
-  assert.equal(links.length, 3);
-  assert.ok(links[0].url.includes(encodeURIComponent('호텔 한강 마포구')));
+  assert.equal(links.length, 4);
+  assert.ok(links[0].url.includes(encodeURIComponent('마포구 호텔 한강')));
   assert.ok(links[1].url.includes('yanolja.com/search/'));
-  assert.ok(links[2].url.includes('booking.com'));
+  assert.ok(links[2].url.includes('yeogi.com/domestic-accommodations?keyword='));
+  assert.ok(links[3].url.includes('booking.com'));
+});
+
+test('regionKeyword: 시는 접미사 제거, 구·군은 그대로', async () => {
+  const { regionKeyword } = await import('../web/js/rates.mjs');
+  assert.equal(regionKeyword('천안시 서북구'), '천안');
+  assert.equal(regionKeyword('수원시 장안구'), '수원');
+  assert.equal(regionKeyword('마포구'), '마포구');
+  assert.equal(regionKeyword('울주군'), '울주군');
+  assert.equal(regionKeyword('구미시'), '구미');
+  assert.equal(regionKeyword(''), '');
 });
 
 const sample = [
