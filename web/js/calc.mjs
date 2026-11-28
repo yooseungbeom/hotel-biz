@@ -154,6 +154,19 @@ function renderScenarios() {
 // ── 요금 조사 기록 목록 ─────────────────────────────────────
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+/** 폰에서는 공유 시트(카톡 포함), PC에서는 클립보드 복사 */
+async function shareUrl(title, url) {
+  if (navigator.share) {
+    try { await navigator.share({ title, url }); return; } catch { /* 취소 시 복사로 폴백 */ }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    alert('공유 링크를 복사했습니다. 카톡 등에 붙여넣어 보내세요.');
+  } catch {
+    prompt('이 링크를 복사해 보내세요:', url);
+  }
+}
+
 let ratesAuthor = '전체'; // 작성자 필터 (개별/합쳐 보기)
 
 function renderRates() {
@@ -166,6 +179,7 @@ function renderRates() {
     $('rates-actions').hidden = true;
     $('rates-list').innerHTML =
       '<div class="placeholder">아직 기록이 없습니다.<br>지역 분석에서 <b>동까지 선택</b> → 업종 막대 클릭 → 숙소를 골라 요금을 기록해 보세요.<br>' +
+      '기록이 생기면 여기에 <b>🔗 링크로 공유 (카톡 등)</b> 버튼이 나타나 일행과 주고받을 수 있어요.<br>' +
       '<button type="button" class="btn ghost" id="go-analysis" style="margin-top:10px">지역 분석으로 이동</button></div>';
     $('go-analysis').addEventListener('click', () => {
       document.querySelector('[data-view="analysis"]').click();
@@ -245,16 +259,19 @@ export function initCalc() {
       alert('기록이 많아 링크가 너무 깁니다. 파일로 내보내기를 사용해주세요.');
       return;
     }
-    const title = `숙박업 요금 기록 ${list.length}건`;
-    if (navigator.share) {
-      try { await navigator.share({ title, url }); return; } catch { /* 취소 시 복사로 폴백 */ }
+    await shareUrl(`숙박업 요금 기록 ${list.length}건`, url);
+  });
+  $('btn-share-calc').addEventListener('click', async () => {
+    const rates = readRates();
+    const withRates = rates.length > 0 && confirm(`요금 조사 기록 ${rates.length}건도 링크에 함께 담을까요?\n(취소하면 계산 조건만 보냅니다)`);
+    const payload = { t: 'calc', label: $('calc-region-hint').textContent || '', v: currentValues() };
+    if (withRates) payload.rates = rates;
+    const url = `${location.origin}${location.pathname}#calc=${await encodeShare(payload)}`;
+    if (url.length > 15000) {
+      alert('기록이 많아 링크가 너무 깁니다. 파일로 내보내기를 사용해주세요.');
+      return;
     }
-    try {
-      await navigator.clipboard.writeText(url);
-      alert('공유 링크를 복사했습니다. 카톡 등에 붙여넣어 보내세요.');
-    } catch {
-      prompt('이 링크를 복사해 보내세요:', url);
-    }
+    await shareUrl('숙박업 수익 계산 공유', url);
   });
   loadRefInputs();
   renderRates();
@@ -303,6 +320,21 @@ export function initCalc() {
 export function refreshCalcExtras() {
   renderRates();
   loadRefInputs();
+}
+
+/** 공유 링크(#calc=)로 받은 계산 조건 적용 (+ 동봉된 요금 기록 병합) */
+export function applySharedCalc(data) {
+  applyValues(data.v || {});
+  if (data.label) $('calc-region-hint').textContent = data.label;
+  if (Array.isArray(data.rates) && data.rates.length) {
+    const ok = confirm(`링크에 요금 조사 기록 ${data.rates.length}건이 함께 담겨 있습니다. 이 기기에 가져올까요?`);
+    if (ok) {
+      const before = readRates().length;
+      const after = mergeRates(data.rates.filter((r) => r && r.id && r.name)).length;
+      alert(`${after - before}건을 새로 가져왔습니다. (중복 제외)`);
+    }
+  }
+  refreshCalcExtras();
 }
 
 /** 지역 분석 → 계산기 컨텍스트 적용 */

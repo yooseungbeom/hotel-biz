@@ -115,25 +115,30 @@ async function pipe(bytes, TransformCls, type) {
 }
 
 /** 기록 배열 → 해시 문자열 ('1'=deflate 압축, '0'=무압축 폴백) */
-export async function encodeShare(records) {
-  const raw = new TextEncoder().encode(JSON.stringify(records));
+export async function encodeShare(data) {
+  const raw = new TextEncoder().encode(JSON.stringify(data));
   if (typeof CompressionStream !== 'undefined') {
     return `1${b64url(await pipe(raw, CompressionStream, 'deflate-raw'))}`;
   }
   return `0${b64url(raw)}`;
 }
 
-/** 해시 문자열 → 기록 배열 (형식 오류면 null) */
-export async function decodeShare(str) {
+/** 해시 문자열 → 임의 JSON (형식 오류면 null) */
+export async function decodePayload(str) {
   try {
     const mode = str[0];
     const bytes = unb64url(str.slice(1));
     const raw = mode === '1' ? await pipe(bytes, DecompressionStream, 'deflate-raw') : bytes;
-    const list = JSON.parse(new TextDecoder().decode(raw));
-    return Array.isArray(list) ? list.filter((r) => r && r.id && r.name) : null;
+    return JSON.parse(new TextDecoder().decode(raw));
   } catch {
     return null;
   }
+}
+
+/** 해시 문자열 → 기록 배열 (형식 오류면 null) */
+export async function decodeShare(str) {
+  const list = await decodePayload(str);
+  return Array.isArray(list) ? list.filter((r) => r && r.id && r.name) : null;
 }
 
 // ── 지역 참고 시세 (야놀자리서치 등에서 수동 입력) ──────────

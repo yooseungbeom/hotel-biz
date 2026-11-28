@@ -63,6 +63,19 @@ test('decodeShare: 깨진 입력은 null', async () => {
   assert.equal(await decodeShare('0'), null);
 });
 
+test('decodePayload: 계산 공유 객체 왕복 (기록 동봉 포함)', async () => {
+  const { decodePayload } = await import('../web/js/rates.mjs');
+  const payload = {
+    t: 'calc',
+    label: '· 충남 천안시 서북구',
+    v: { rooms: 20, adr: 85000, occ: 65, fee: 15, rent: 3000000, loan: 200000000, rate: 5.2 },
+    rates: [{ id: 'a1', name: '뷰호텔', date: '2026-11-28', price: 85000, by: '승범' }],
+  };
+  const back = await decodePayload(await encodeShare(payload));
+  assert.deepEqual(back, payload);
+  assert.equal(await decodePayload('1깨진%값'), null);
+});
+
 test('ratesForPlace: 숙소별 최신순', () => {
   const r = ratesForPlace(sample, 'A호텔', '마포구');
   assert.equal(r.length, 2);

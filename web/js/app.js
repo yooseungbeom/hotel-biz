@@ -1,5 +1,5 @@
 import { initAnalysis, regionDefaults } from './analysis.mjs';
-import { initCalc, applyRegionContext, refreshCalcExtras } from './calc.mjs';
+import { initCalc, applyRegionContext, refreshCalcExtras, applySharedCalc } from './calc.mjs';
 import { hideTip } from './charts.mjs';
 
 // ── 테마 ───────────────────────────────────────────────────
@@ -51,11 +51,24 @@ document.getElementById('btn-help').addEventListener('click', () => {
   import('./placelist.mjs').then((m) => m.openGuide());
 });
 try {
-  if (!localStorage.getItem('hotelbiz.guide.v1') && !location.hash.startsWith('#share=')) {
+  if (!localStorage.getItem('hotelbiz.guide.v1') && !/^#(share|calc)=/.test(location.hash)) {
     localStorage.setItem('hotelbiz.guide.v1', '1');
     import('./placelist.mjs').then((m) => m.openGuide());
   }
 } catch { /* 프라이빗 모드 등 */ }
+
+// 공유 링크로 들어온 경우: 수익 계산 조건 재현 (+ 동봉 요금 기록)
+if (location.hash.startsWith('#calc=')) {
+  const payload = location.hash.slice('#calc='.length);
+  history.replaceState(null, '', location.pathname + location.search);
+  import('./rates.mjs').then(async ({ decodePayload }) => {
+    const data = await decodePayload(payload);
+    if (!data || data.t !== 'calc' || !data.v) { alert('공유 링크를 읽을 수 없습니다.'); return; }
+    show('calc');
+    applySharedCalc(data);
+    window.scrollTo({ top: 0 });
+  });
+}
 
 // 공유 링크로 들어온 경우: 요금 기록 가져오기
 if (location.hash.startsWith('#share=')) {
