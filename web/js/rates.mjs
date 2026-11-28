@@ -31,7 +31,6 @@ export function deepLinks(name, sgg = '') {
     { label: '네이버', url: `https://search.naver.com/search.naver?query=${full}` }, // 통합검색은 전체 상호에 강함
     { label: '야놀자', url: `https://www.yanolja.com/search/${core}` }, // NOL 검색으로 자동 연결, 정확일치 성향이라 짧게
     { label: '여기어때', url: `https://www.yeogi.com/domestic-accommodations?keyword=${core}` },
-    { label: '부킹닷컴', url: `https://www.booking.com/searchresults.ko.html?ss=${core}` },
   ];
 }
 

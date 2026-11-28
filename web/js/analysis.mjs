@@ -318,7 +318,7 @@ function renderCatMix(agg) {
   }
   if (atDong) {
     hint.className = 'tap-hint';
-    hint.innerHTML = '<span class="ico">👆</span><span><b>막대를 누르면</b> 그 업종의 숙소 목록이 열립니다 — 숙소별 <b>현재 요금 확인</b>(네이버·야놀자·부킹닷컴)과 <b>요금 기록</b>까지 바로.</span>';
+    hint.innerHTML = '<span class="ico">👆</span><span><b>막대를 누르면</b> 그 업종의 숙소 목록이 열립니다 — 숙소별 <b>현재 요금 확인</b>(네이버·야놀자·여기어때)과 <b>요금 기록</b>까지 바로.</span>';
     hint.hidden = false;
   } else if (state.sgg !== '전체') {
     hint.className = 'tap-hint dim';
