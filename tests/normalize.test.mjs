@@ -31,6 +31,11 @@ test('영업 상태 매핑', () => {
   assert.equal(mapStatus({ SALS_STTS_CD: '', SALS_STTS_NM: '직권말소' }), 'closed');
 });
 
+test('지역 파싱: 전남광주통합특별시(2026 개편)', () => {
+  assert.deepEqual(parseRegion('전남광주통합특별시 광산구 월계동 60'), { sido: '전남광주', sgg: '광산구', dong: '월계동' });
+  assert.deepEqual(parseRegion('전남광주통합특별시 순천시 상사면 상사호길 419'), { sido: '전남광주', sgg: '순천시', dong: '상사면' });
+});
+
 test('지역 파싱', () => {
   assert.deepEqual(parseRegion('경기도 수원시 팔달구 매교동 65-2'), { sido: '경기', sgg: '수원시 팔달구', dong: '매교동' });
   assert.deepEqual(parseRegion('경상남도 남해군 미조면 송정리 1173'), { sido: '경남', sgg: '남해군', dong: '미조면' });

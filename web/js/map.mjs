@@ -1,13 +1,23 @@
 // 지도: MapLibre GL (CDN, 탭 첫 진입 시 지연 로드) + OSM 래스터 타일
-import { loadListings } from './data.mjs';
+// 로딩 전략: 경량 인덱스로 즉시 표시(낮은 줌=시군구 버블) → 시도별 포인트를 화면 지역 우선 배경 로딩
+import { loadCore, loadMapIndex, loadMapSido, sumBy } from './data.mjs';
 import { CATS, catLabel } from './format.mjs';
 import { vworldKey, zoneTileUrl, zoneAt } from './vworld.mjs';
 
 const MAPLIBRE_VER = '4.7.1';
+const DETAIL_ZOOM = 8.5; // 이 줌 이상 = 개별 점·클러스터, 미만 = 시군구 버블
 let map = null;
 let loaded = false;
 const state = { cats: new Set(CATS.map((c) => c.id).filter((c) => c !== 'other')), showClosed: false, zone: false };
-let allFeatures = null;
+
+let allFeatures = []; // 로드된 시도들의 포인트 (누적)
+let placeIdx = []; // 업소명 검색 색인 (누적)
+let regionIndex = []; // 지역 검색 색인 (index.json 기반)
+let sggBubbles = []; // 시군구 버블 {label, sido, sgg, center}
+let regionsAgg = null; // regions.json (버블 수치)
+let sidoInfo = {}; // 시도 → {n, bbox}
+let totalSidos = 0;
+let loadedSidos = new Set();
 
 function loadMapLibre() {
   if (window.maplibregl) return Promise.resolve();
@@ -26,60 +36,40 @@ function loadMapLibre() {
 
 const cssColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#888';
 
-function buildFeatures(listings) {
-  const { idx, rows } = listings;
-  const feats = [];
-  for (const r of rows) {
-    const lng = r[idx.lng], lat = r[idx.lat];
-    if (lng == null || lat == null) continue;
-    feats.push({
-      type: 'Feature',
-      geometry: { type: 'Point', coordinates: [lng, lat] },
-      properties: {
-        name: r[idx.name], cat: r[idx.cat], status: r[idx.status],
-        open: r[idx.open], close: r[idx.close], rooms: r[idx.rooms], addr: r[idx.addr],
-      },
-    });
-  }
-  return feats;
-}
-
-// ── 지역 검색 색인 (좌표 평균 중심점, 외부 지오코더 불필요) ──
+// ── 인덱스 → 검색·버블 데이터 ──────────────────────────────
 const LEVEL_LABEL = { sido: '시도', sgg: '시군구', dong: '동·읍·면' };
 const LEVEL_ZOOM = { sido: 9, sgg: 11.8, dong: 14 };
+const norm = (s) => s.replace(/\s+/g, '');
 
-function buildRegionIndex(listings) {
-  const { idx, rows } = listings;
-  const acc = new Map();
-  const add = (level, label, keys, lng, lat) => {
-    let e = acc.get(label);
-    if (!e) acc.set(label, (e = { level, label, keys, sumLng: 0, sumLat: 0, n: 0 }));
-    e.sumLng += lng;
-    e.sumLat += lat;
-    e.n++;
-  };
-  const norm = (s) => s.replace(/\s+/g, '');
-  for (const r of rows) {
-    const lng = r[idx.lng], lat = r[idx.lat];
-    if (lng == null || lat == null) continue;
-    const sido = r[idx.sido], sgg = r[idx.sgg], dong = r[idx.dong];
-    if (!sido) continue;
-    add('sido', sido, [sido], lng, lat);
-    if (sgg) add('sgg', `${sido} ${sgg}`, [norm(sgg), norm(sido + sgg)], lng, lat);
-    if (sgg && dong) add('dong', `${sido} ${sgg} ${dong}`, [norm(dong), norm(sgg + dong)], lng, lat);
-  }
-  return [...acc.values()].map((e) => ({
-    level: e.level, label: e.label, keys: e.keys, n: e.n,
-    center: [e.sumLng / e.n, e.sumLat / e.n],
-  }));
+function buildFromIndex(index) {
+  const { fields, rows } = index.regions;
+  const fi = Object.fromEntries(fields.map((f, i) => [f, i]));
+  regionIndex = rows.map((r) => {
+    const level = r[fi.level];
+    const label = r[fi.label];
+    const parts = label.split(' ');
+    const keys =
+      level === 'sido'
+        ? [label]
+        : level === 'sgg'
+          ? [norm(parts.slice(1).join(' ')), norm(label)]
+          : [norm(parts[parts.length - 1]), norm(parts.slice(1).join(' '))];
+    return { level, label, keys, center: [r[fi.lng], r[fi.lat]], n: r[fi.n] };
+  });
+  sggBubbles = regionIndex
+    .filter((e) => e.level === 'sgg')
+    .map((e) => {
+      const parts = e.label.split(' ');
+      return { sido: parts[0], sgg: parts.slice(1).join(' '), center: e.center };
+    });
 }
 
-function searchRegions(index, q) {
-  const nq = q.replace(/\s+/g, '');
+function searchRegions(q) {
+  const nq = norm(q);
   if (nq.length < 1) return [];
   const rank = { sido: 0, sgg: 1, dong: 2 };
   const scored = [];
-  for (const e of index) {
+  for (const e of regionIndex) {
     let best = null;
     for (const k of e.keys) {
       if (k === nq) best = 0;
@@ -92,17 +82,11 @@ function searchRegions(index, q) {
   return scored.slice(0, 5).map((s) => s[3]);
 }
 
-function buildPlaceIndex(features) {
-  return features
-    .filter((f) => f.properties.name)
-    .map((f) => ({ f, nn: f.properties.name.replace(/\s+/g, '') }));
-}
-
-function searchPlaces(places, q) {
-  const nq = q.replace(/\s+/g, '');
+function searchPlaces(q) {
+  const nq = norm(q);
   if (nq.length < 2) return []; // 업소명은 2자부터
   const scored = [];
-  for (const p of places) {
+  for (const p of placeIdx) {
     let s = null;
     if (p.nn === nq) s = 0;
     else if (p.nn.startsWith(nq)) s = 1;
@@ -125,77 +109,66 @@ function placePopup(f) {
   );
 }
 
-function initSearch(regionIndex, places) {
-  const input = document.getElementById('map-search-input');
-  const box = document.getElementById('map-search-results');
-  let results = [];
-  let active = -1;
-  input.disabled = false;
+// ── 시도별 포인트 배경 로딩 (화면 지역 우선) ────────────────
+let queue = [];
+let activeLoads = 0;
 
-  const close = () => { box.hidden = true; active = -1; };
-  const go = (e) => {
-    close();
-    if (e.kind === 'region') {
-      input.value = e.label;
-      map?.flyTo({ center: e.center, zoom: LEVEL_ZOOM[e.level], duration: 1200 });
-    } else {
-      const f = e.feature;
-      input.value = f.properties.name;
-      // 폐업 숙소를 선택하면 폐업 표시를 켜서 점이 보이게
-      if (f.properties.status !== 'open' && !state.showClosed) {
-        state.showClosed = true;
-        document.getElementById('map-show-closed').setAttribute('aria-pressed', 'true');
-        refresh();
-      }
-      map?.flyTo({ center: f.geometry.coordinates, zoom: 15.5, duration: 1200 });
-      if (window.maplibregl && map) {
-        new maplibregl.Popup({ offset: 10, closeOnClick: false, focusAfterOpen: false })
-          .setLngLat(f.geometry.coordinates)
-          .setHTML(placePopup(f))
-          .addTo(map);
-      }
-    }
-  };
-  const renderList = () => {
-    if (!results.length) { close(); return; }
-    box.innerHTML = results
-      .map((e, i) => {
-        const cls = i === active ? 'active' : '';
-        if (e.kind === 'region') {
-          return `<button type="button" data-i="${i}" class="${cls}">
-             <span class="lvl">${LEVEL_LABEL[e.level]}</span>${e.label}
-             <span class="cnt">${e.n.toLocaleString('ko-KR')}곳</span></button>`;
-        }
-        const p = e.feature.properties;
-        return `<button type="button" data-i="${i}" class="${cls}">
-           <span class="lvl">업소</span>${p.name}
-           <span class="cnt">${catLabel(p.cat)}${p.status === 'open' ? '' : ' · 폐업'} · ${(p.addr || '').split(' ').slice(0, 2).join(' ')}</span></button>`;
-      })
-      .join('');
-    box.hidden = false;
-    box.querySelectorAll('button').forEach((b) =>
-      b.addEventListener('pointerdown', (ev) => { ev.preventDefault(); go(results[Number(b.dataset.i)]); }),
-    );
-  };
-  input.addEventListener('input', () => {
-    const q = input.value.trim();
-    results = [
-      ...searchRegions(regionIndex, q).map((e) => ({ kind: 'region', ...e })),
-      ...searchPlaces(places, q).map((f) => ({ kind: 'place', feature: f })),
-    ];
-    active = -1;
-    renderList();
-  });
-  input.addEventListener('keydown', (ev) => {
-    if (ev.key === 'ArrowDown') { active = Math.min(active + 1, results.length - 1); renderList(); ev.preventDefault(); }
-    else if (ev.key === 'ArrowUp') { active = Math.max(active - 1, 0); renderList(); ev.preventDefault(); }
-    else if (ev.key === 'Enter' && results.length) { go(results[Math.max(0, active)]); }
-    else if (ev.key === 'Escape') close();
-  });
-  input.addEventListener('blur', () => setTimeout(close, 150));
-  input.addEventListener('focus', () => { if (results.length) renderList(); });
+function appendSido(sido, data) {
+  const { idx, rows } = data;
+  for (const r of rows) {
+    const lng = r[idx.lng], lat = r[idx.lat];
+    if (lng == null || lat == null) continue;
+    const f = {
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [lng, lat] },
+      properties: {
+        name: r[idx.name], cat: r[idx.cat], status: r[idx.status],
+        open: r[idx.open], close: r[idx.close], rooms: r[idx.rooms], addr: r[idx.addr],
+      },
+    };
+    allFeatures.push(f);
+    if (f.properties.name) placeIdx.push({ f, nn: norm(f.properties.name) });
+  }
 }
 
+function pump() {
+  while (activeLoads < 2 && queue.length) {
+    const sido = queue.shift();
+    if (loadedSidos.has(sido)) continue;
+    loadedSidos.add(sido); // 중복 요청 방지 (실패 시 해제)
+    activeLoads++;
+    loadMapSido(sido)
+      .then((d) => {
+        if (d) appendSido(sido, d);
+        else loadedSidos.delete(sido);
+      })
+      .finally(() => {
+        activeLoads--;
+        refresh();
+        pump();
+      });
+  }
+}
+
+function prioritize(sidos) {
+  const set = new Set(sidos);
+  queue = [...sidos.filter((s) => queue.includes(s)), ...queue.filter((s) => !set.has(s))];
+  pump();
+}
+
+function visibleSidos() {
+  if (!map) return [];
+  const b = map.getBounds();
+  const out = [];
+  for (const [sido, info] of Object.entries(sidoInfo)) {
+    const bb = info.bbox;
+    if (!bb) continue;
+    if (bb[0] <= b.getEast() && bb[2] >= b.getWest() && bb[1] <= b.getNorth() && bb[3] >= b.getSouth()) out.push(sido);
+  }
+  return out;
+}
+
+// ── 필터 적용 뷰 ────────────────────────────────────────────
 function filtered() {
   return {
     type: 'FeatureCollection',
@@ -205,8 +178,40 @@ function filtered() {
   };
 }
 
+function bubbleData() {
+  const feats = [];
+  if (regionsAgg) {
+    const cats = [...state.cats];
+    for (const bub of sggBubbles) {
+      const agg = regionsAgg.sgg?.[`${bub.sido}|${bub.sgg}`];
+      if (!agg) continue;
+      let c = sumBy(agg.open, cats);
+      if (state.showClosed) c += sumBy(agg.closed, cats);
+      if (c > 0) {
+        feats.push({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: bub.center },
+          properties: { c, label: `${bub.sido} ${bub.sgg}` },
+        });
+      }
+    }
+  }
+  return { type: 'FeatureCollection', features: feats };
+}
+
 function refresh() {
-  if (map?.getSource('acc')) map.getSource('acc').setData(filtered());
+  if (!map) return;
+  map.getSource('acc')?.setData(filtered());
+  map.getSource('sggbub')?.setData(bubbleData());
+  updateLoadNote();
+}
+
+function updateLoadNote() {
+  const el = document.getElementById('map-load-note');
+  if (!el) return;
+  const done = loadedSidos.size >= totalSidos;
+  el.hidden = done;
+  if (!done) el.textContent = `숙소 데이터 로딩 중… (${loadedSidos.size}/${totalSidos} 시도)`;
 }
 
 // ── 용도지역 오버레이 (브이월드 WMS) ────────────────────────
@@ -238,13 +243,90 @@ function setZone(on) {
     map.addSource('vworld-zone', { type: 'raster', tiles: [zoneTileUrl(key, location.hostname)], tileSize: 256 });
     map.addLayer(
       { id: 'vworld-zone', type: 'raster', source: 'vworld-zone', paint: { 'raster-opacity': 0.55 } },
-      'clusters', // 숙소 점·클러스터 아래에 깔기
+      'sgg-bubbles', // 버블·점 아래에 깔기
     );
   } else if (map.getLayer('vworld-zone')) {
     map.setLayoutProperty('vworld-zone', 'visibility', on ? 'visible' : 'none');
   }
 }
 
+// ── 검색 UI ────────────────────────────────────────────────
+function initSearch() {
+  const input = document.getElementById('map-search-input');
+  const box = document.getElementById('map-search-results');
+  let results = [];
+  let active = -1;
+  input.disabled = false;
+
+  const close = () => { box.hidden = true; active = -1; };
+  const go = (e) => {
+    close();
+    if (e.kind === 'region') {
+      input.value = e.label;
+      map?.flyTo({ center: e.center, zoom: LEVEL_ZOOM[e.level], duration: 1200 });
+    } else {
+      const f = e.feature;
+      input.value = f.properties.name;
+      if (f.properties.status !== 'open' && !state.showClosed) {
+        state.showClosed = true;
+        document.getElementById('map-show-closed').setAttribute('aria-pressed', 'true');
+        refresh();
+      }
+      map?.flyTo({ center: f.geometry.coordinates, zoom: 15.5, duration: 1200 });
+      if (window.maplibregl && map) {
+        new maplibregl.Popup({ offset: 10, closeOnClick: false, focusAfterOpen: false })
+          .setLngLat(f.geometry.coordinates)
+          .setHTML(placePopup(f))
+          .addTo(map);
+      }
+    }
+  };
+  const renderList = () => {
+    const note = loadedSidos.size < totalSidos
+      ? `<div class="search-note">업소 데이터 로딩 중 (${loadedSidos.size}/${totalSidos} 시도) — 업소명 결과가 일부일 수 있어요</div>`
+      : '';
+    if (!results.length && !note) { close(); return; }
+    box.innerHTML =
+      results
+        .map((e, i) => {
+          const cls = i === active ? 'active' : '';
+          if (e.kind === 'region') {
+            return `<button type="button" data-i="${i}" class="${cls}">
+             <span class="lvl">${LEVEL_LABEL[e.level]}</span>${e.label}
+             <span class="cnt">${e.n.toLocaleString('ko-KR')}곳</span></button>`;
+          }
+          const p = e.feature.properties;
+          return `<button type="button" data-i="${i}" class="${cls}">
+           <span class="lvl">업소</span>${p.name}
+           <span class="cnt">${catLabel(p.cat)}${p.status === 'open' ? '' : ' · 폐업'} · ${(p.addr || '').split(' ').slice(0, 2).join(' ')}</span></button>`;
+        })
+        .join('') + note;
+    box.hidden = false;
+    box.querySelectorAll('button').forEach((b) =>
+      b.addEventListener('pointerdown', (ev) => { ev.preventDefault(); go(results[Number(b.dataset.i)]); }),
+    );
+  };
+  input.addEventListener('input', () => {
+    const q = input.value.trim();
+    results = [
+      ...searchRegions(q).map((e) => ({ kind: 'region', ...e })),
+      ...searchPlaces(q).map((f) => ({ kind: 'place', feature: f })),
+    ];
+    active = -1;
+    if (q) renderList();
+    else close();
+  });
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown') { active = Math.min(active + 1, results.length - 1); renderList(); ev.preventDefault(); }
+    else if (ev.key === 'ArrowUp') { active = Math.max(active - 1, 0); renderList(); ev.preventDefault(); }
+    else if (ev.key === 'Enter' && results.length) { go(results[Math.max(0, active)]); }
+    else if (ev.key === 'Escape') close();
+  });
+  input.addEventListener('blur', () => setTimeout(close, 150));
+  input.addEventListener('focus', () => { if (results.length) renderList(); });
+}
+
+// ── 초기화 ─────────────────────────────────────────────────
 export async function initMapView() {
   if (loaded) return;
   loaded = true;
@@ -276,16 +358,23 @@ export async function initMapView() {
   });
   document.getElementById('map-zone').addEventListener('click', () => setZone(!state.zone));
 
-  const [listings] = await Promise.all([loadListings(), loadMapLibre()]).catch((e) => {
+  const [index, core] = await Promise.all([loadMapIndex(), loadCore(), loadMapLibre()]).catch((e) => {
     container.innerHTML = `<div class="placeholder">지도 로드 실패: ${e.message}</div>`;
-    return [null];
+    return [null, null];
   });
-  if (!listings) {
-    container.innerHTML = '<div class="placeholder">숙소 데이터가 아직 없습니다. 수집 후 다시 열어주세요.</div>';
+  if (!index) {
+    container.innerHTML = '<div class="placeholder">지도 데이터가 아직 없습니다. 수집 후 다시 열어주세요.</div>';
     return;
   }
-  allFeatures = buildFeatures(listings);
-  initSearch(buildRegionIndex(listings), buildPlaceIndex(allFeatures));
+  regionsAgg = core?.regions ?? null;
+  sidoInfo = index.sidos || {};
+  totalSidos = Object.keys(sidoInfo).length;
+  buildFromIndex(index);
+  initSearch();
+  // 배경 로딩 큐: 포인트 수 많은 순 (화면 지역은 moveend에서 우선순위 승격)
+  queue = Object.entries(sidoInfo)
+    .sort((a, b) => (b[1].n || 0) - (a[1].n || 0))
+    .map(([s]) => s);
   container.innerHTML = '';
 
   map = new maplibregl.Map({
@@ -320,9 +409,27 @@ export async function initMapView() {
       'living', cssColor('--cat-living'),
       cssColor('--cat-other'),
     ];
+    // 낮은 줌: 시군구 버블 (인덱스+집계만으로 즉시 표시)
+    map.addSource('sggbub', { type: 'geojson', data: bubbleData() });
+    map.addLayer({
+      id: 'sgg-bubbles', type: 'circle', source: 'sggbub', maxzoom: DETAIL_ZOOM,
+      paint: {
+        'circle-color': cssColor('--accent'),
+        'circle-opacity': 0.72,
+        'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'c']], 1, 4, 10, 8, 40, 16, 75, 24],
+        'circle-stroke-width': 1.5,
+        'circle-stroke-color': '#ffffff',
+      },
+    });
+    map.addLayer({
+      id: 'sgg-bubble-count', type: 'symbol', source: 'sggbub', maxzoom: DETAIL_ZOOM,
+      layout: { 'text-field': '{c}', 'text-size': 10, 'text-font': ['Open Sans Semibold'], 'text-allow-overlap': false },
+      paint: { 'text-color': '#ffffff' },
+    });
+    // 높은 줌: 실제 포인트·클러스터
     map.addSource('acc', { type: 'geojson', data: filtered(), cluster: true, clusterMaxZoom: 12, clusterRadius: 46 });
     map.addLayer({
-      id: 'clusters', type: 'circle', source: 'acc', filter: ['has', 'point_count'],
+      id: 'clusters', type: 'circle', source: 'acc', filter: ['has', 'point_count'], minzoom: DETAIL_ZOOM,
       paint: {
         'circle-color': cssColor('--accent'),
         'circle-opacity': 0.78,
@@ -332,12 +439,12 @@ export async function initMapView() {
       },
     });
     map.addLayer({
-      id: 'cluster-count', type: 'symbol', source: 'acc', filter: ['has', 'point_count'],
+      id: 'cluster-count', type: 'symbol', source: 'acc', filter: ['has', 'point_count'], minzoom: DETAIL_ZOOM,
       layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11, 'text-font': ['Open Sans Semibold'] },
       paint: { 'text-color': '#ffffff' },
     });
     map.addLayer({
-      id: 'points', type: 'circle', source: 'acc', filter: ['!', ['has', 'point_count']],
+      id: 'points', type: 'circle', source: 'acc', filter: ['!', ['has', 'point_count']], minzoom: DETAIL_ZOOM,
       paint: {
         'circle-color': catColorExpr,
         'circle-radius': 6,
@@ -345,6 +452,10 @@ export async function initMapView() {
         'circle-stroke-width': 1.5,
         'circle-stroke-color': '#ffffff',
       },
+    });
+    map.on('click', 'sgg-bubbles', (e) => {
+      const f = map.queryRenderedFeatures(e.point, { layers: ['sgg-bubbles'] })[0];
+      map.easeTo({ center: f.geometry.coordinates, zoom: DETAIL_ZOOM + 1.5, duration: 700 });
     });
     map.on('click', 'clusters', async (e) => {
       const f = map.queryRenderedFeatures(e.point, { layers: ['clusters'] })[0];
@@ -357,7 +468,7 @@ export async function initMapView() {
         .setHTML(placePopup(e.features[0]))
         .addTo(map);
     });
-    for (const layer of ['clusters', 'points']) {
+    for (const layer of ['sgg-bubbles', 'clusters', 'points']) {
       map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
       map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
     }
@@ -366,7 +477,7 @@ export async function initMapView() {
       if (!state.zone) return;
       const key = vworldKey();
       if (!key) return;
-      if (map.queryRenderedFeatures(e.point, { layers: ['clusters', 'points'] }).length) return;
+      if (map.queryRenderedFeatures(e.point, { layers: ['sgg-bubbles', 'clusters', 'points'] }).length) return;
       const names = await zoneAt(e.lngLat.lng, e.lngLat.lat, key);
       if (!names?.length) return;
       new maplibregl.Popup({ offset: 6, focusAfterOpen: false })
@@ -374,7 +485,11 @@ export async function initMapView() {
         .setHTML(`<strong>용도지역</strong><br>${names.join('<br>')}`)
         .addTo(map);
     });
+    map.on('moveend', () => prioritize(visibleSidos()));
     if (state.zone) setZone(true); // 로드 전에 토글해 둔 경우 적용
+    prioritize(visibleSidos()); // 전국 뷰 = 전부 보임 → n 순서 유지
+    pump();
+    updateLoadNote();
   });
 }
 

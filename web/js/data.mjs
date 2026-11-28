@@ -1,7 +1,6 @@
 // 데이터 로딩 (수집기가 생성한 정적 파일)
 let regions = null;
 let meta = null;
-let listingsPromise = null;
 
 export async function loadCore() {
   if (regions && meta) return { regions, meta };
@@ -19,16 +18,32 @@ export async function loadCore() {
   return { regions, meta };
 }
 
-export function loadListings() {
-  listingsPromise ??= fetch('data/listings.json')
+/** 지도 인덱스 (지역 중심점·시도 bbox) — 가볍고 먼저 로드됨 */
+let mapIndexPromise = null;
+export function loadMapIndex() {
+  mapIndexPromise ??= fetch('data/map/index.json')
     .then((x) => (x.ok ? x.json() : null))
-    .then((j) => {
-      if (!j) return null;
-      const idx = Object.fromEntries(j.fields.map((f, i) => [f, i]));
-      return { idx, rows: j.rows, generated: j.generated };
-    })
     .catch(() => null);
-  return listingsPromise;
+  return mapIndexPromise;
+}
+
+/** 시도별 포인트 파일 (지연·배경 로딩) */
+const mapSidoCache = new Map();
+export function loadMapSido(sido) {
+  if (!mapSidoCache.has(sido)) {
+    mapSidoCache.set(
+      sido,
+      fetch(`data/map/${encodeURIComponent(`points-${sido}`)}.json`)
+        .then((x) => (x.ok ? x.json() : null))
+        .then((j) => {
+          if (!j) return null;
+          const idx = Object.fromEntries(j.fields.map((f, i) => [f, i]));
+          return { idx, rows: j.rows };
+        })
+        .catch(() => null),
+    );
+  }
+  return mapSidoCache.get(sido);
 }
 
 /** 방문자 수요 (관광공사 DataLab, 월 집계) — 없으면 null */

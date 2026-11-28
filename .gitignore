@@ -2,5 +2,6 @@ node_modules/
 .env
 data/raw/
 data/probe/
+data/listings.json
 web/data/
 web/icons/*.png

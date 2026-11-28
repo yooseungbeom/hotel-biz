@@ -1,5 +1,5 @@
 // 서비스워커: 앱 셸 캐시 + 데이터는 네트워크 우선(오프라인 폴백)
-const VERSION = 'v4';
+const VERSION = 'v5';
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
 const SHELL = [
@@ -35,6 +35,24 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
 
+  // 지도 분할 파일: 캐시 우선 + 배경 갱신 (하루 묵은 데이터 허용, 재방문 즉시 표시)
+  if (url.origin === location.origin && url.pathname.includes('/data/map/')) {
+    e.respondWith(
+      caches.match(e.request).then((hit) => {
+        const net = fetch(e.request)
+          .then((res) => {
+            if (res.ok) {
+              const copy = res.clone();
+              caches.open(DATA_CACHE).then((c) => c.put(e.request, copy));
+            }
+            return res;
+          })
+          .catch(() => hit);
+        return hit || net;
+      }),
+    );
+    return;
+  }
   // 데이터: 네트워크 우선, 실패 시 캐시
   if (url.origin === location.origin && url.pathname.includes('/data/')) {
     e.respondWith(

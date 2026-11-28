@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { API_BASE, OP_INFO, MAX_ROWS_PER_PAGE, SERVICES, loadServiceKey } from './config.mjs';
 import { normalize, dedupeKey } from './normalize.mjs';
 import { aggregate, writeAggregates } from './aggregate.mjs';
+import { writeMapFiles } from './mapfiles.mjs';
 
 const KEY = loadServiceKey();
 if (!KEY) {
@@ -117,16 +118,20 @@ const dupCount = all.filter((r) => r.dup).length;
 
 const aggs = aggregate(all);
 
-// listings: 컴팩트 배열 (지도·목록용, dup 제외, 폐업 포함)
+// listings: 전체 필드 보존본 (재집계 등 로컬 도구용 — 배포 대상 아님)
 const FIELDS = ['name', 'cat', 'svc', 'status', 'open', 'close', 'lng', 'lat', 'rooms', 'sido', 'sgg', 'dong', 'addr'];
-const rows = all.filter((r) => !r.dup).map((r) => FIELDS.map((f) => r[f] ?? null));
+const kept = all.filter((r) => !r.dup);
+const rows = kept.map((r) => FIELDS.map((f) => r[f] ?? null));
 
 const generated = new Date().toISOString();
-writeFileSync(join(OUT, 'listings.json'), JSON.stringify({ generated, fields: FIELDS, rows }));
+const TOOLDATA = join(ROOT, 'data');
+mkdirSync(TOOLDATA, { recursive: true });
+writeFileSync(join(TOOLDATA, 'listings.json'), JSON.stringify({ generated, fields: FIELDS, rows }));
 writeAggregates(OUT, generated, aggs); // regions.json + dong/*.json
+const mapOut = writeMapFiles(OUT, generated, kept); // map/index.json + map/points-<시도>.json
 writeFileSync(
   join(OUT, 'meta.json'),
-  JSON.stringify({ generated, services: metaSvc, records: all.length, dupExcluded: dupCount, sample: false }, null, 2),
+  JSON.stringify({ generated, services: metaSvc, records: all.length, dupExcluded: dupCount, mapFiles: mapOut.files, sample: false }, null, 2),
 );
 console.log(`\n완료 (${Math.round((Date.now() - t0) / 1000)}s): ${all.length} records (중복 제외 ${dupCount}), 시군구 ${Object.keys(aggs.sgg).length}곳`);
-console.log(`출력: web/data/listings.json (${(rows.length)} rows), regions.json, meta.json`);
+console.log(`출력: data/listings.json (${rows.length} rows), web/data/regions.json, map/ ${mapOut.files}개 파일, meta.json`);
