@@ -3,8 +3,8 @@ import { fmtPct, fmtEokManwon } from './format.mjs';
 import { readRates, deleteRate, mergeRates, summarizeRates, refFor, saveRef, readRefs, encodeShare, authorsOf } from './rates.mjs';
 
 const $ = (id) => document.getElementById(id);
-const inputs = ['rooms', 'adr', 'occ', 'fee', 'rent', 'labor', 'fixed', 'var', 'deposit', 'capex', 'direct', 'tax', 'loan', 'rate'];
-const ADV_INPUTS = ['direct', 'tax', 'loan', 'rate']; // 상세 설정 (기본 0)
+const inputs = ['rooms', 'adr', 'occ', 'fee', 'rent', 'labor', 'fixed', 'var', 'deposit', 'capex', 'direct', 'tax', 'loan', 'rate', 'duprice', 'ducount'];
+const ADV_INPUTS = ['direct', 'tax', 'loan', 'rate', 'duprice', 'ducount']; // 상세 설정 (기본 0)
 
 function readParams() {
   const v = (id) => Number($(`c-${id}`).value) || 0;
@@ -23,6 +23,8 @@ function readParams() {
     taxRate: Math.min(100, Math.max(0, v('tax'))) / 100,
     loan: v('loan'),
     loanRate: Math.max(0, v('rate')) / 100,
+    dayUsePrice: v('duprice'),
+    dayUseCount: Math.max(0, v('ducount')),
   };
 }
 
@@ -37,7 +39,7 @@ function render() {
     {
       label: hasTax ? '💵 월 순이익 (세후)' : '💵 월 순이익', value: fmtEokManwon(r.netAfterTax),
       cls: r.netAfterTax >= 0 ? 'signal-good' : 'signal-bad',
-      sub: `매출 ${fmtEokManwon(r.grossRevenue)}`,
+      sub: `매출 ${fmtEokManwon(r.grossRevenue + r.dayUseRevenue)}`,
     },
     {
       label: hasLoan ? '📈 연 수익률 (자기자본 대비)' : '📈 연 수익률 (총투자 대비)', value: fmtPct(r.annualReturn),
@@ -58,7 +60,8 @@ function render() {
     .join('');
 
   $('calc-rows').innerHTML = [
-    ['객실 매출', r.grossRevenue, ''],
+    ['객실 매출 (숙박)', r.grossRevenue, ''],
+    ...(r.dayUseRevenue > 0 ? [['대실 매출', r.dayUseRevenue, '']] : []),
     ['OTA 수수료', -r.feeCost, ''],
     ['변동비 (청소·소모품 등)', -r.variableCost, ''],
     ['고정비 (월세+인건비+기타)', -r.fixedCost, ''],

@@ -6,6 +6,7 @@ export const TH = {
   supply: { boom: 0.15, shrink: -0.05 }, // 최근 3년 순증(신규-폐업) / 영업 수
   demandYoY: { good: 0.03, bad: -0.05 }, // 방문자 전년 대비 증감률
   outRatio: { good: 0.5, bad: 0.25 }, // 외지인+외국인 비중 (숙박 수요의 원천)
+  saturation: { good: 0.7, bad: 0.3 }, // 객실당 숙박 수요의 전국 백분위 (높을수록 수요 여유)
 };
 
 const SCORE = { good: 2, warn: 1, bad: 0 };
@@ -55,6 +56,16 @@ export function judge(m) {
     const lv = m.outRatio > TH.outRatio.good ? 'good' : m.outRatio < TH.outRatio.bad ? 'bad' : 'warn';
     push('out', '외지인·외국인 비중', lv, pct(m.outRatio),
       lv === 'good' ? '숙박으로 이어질 외부 수요가 큼' : lv === 'bad' ? '현지인 중심 생활권 — 숙박 수요 제한적' : '보통 수준');
+  }
+
+  // 포화도: 객실 1실당 월 숙박 수요의 전국 시군구 백분위 (sat = {vpr, pct})
+  if (m.sat?.pct == null) push('sat', '포화도(객실당 수요)', null, null, '시군구 단위 자료 — 시군구를 선택하면 표시');
+  else {
+    const p = m.sat.pct;
+    const lv = p >= TH.saturation.good ? 'good' : p <= TH.saturation.bad ? 'bad' : 'warn';
+    const rank = p >= 0.5 ? `상위 ${Math.round((1 - p) * 100)}%` : `하위 ${Math.round(p * 100)}%`;
+    push('sat', '포화도(객실당 수요)', lv, `월 ${Math.round(m.sat.vpr).toLocaleString('ko-KR')}명/실`,
+      lv === 'good' ? `객실 대비 수요 전국 ${rank} — 여유` : lv === 'bad' ? `전국 ${rank} — 공급 과잉 주의` : `전국 ${rank} — 보통`);
   }
 
   const scored = s.filter((x) => x.level);

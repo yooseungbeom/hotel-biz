@@ -55,6 +55,15 @@ export function loadVisitors() {
   return visitorsPromise;
 }
 
+/** 포화도(객실당 숙박 수요) 시군구 집계 — 없으면 null */
+let saturationPromise = null;
+export function loadSaturation() {
+  saturationPromise ??= fetch('data/saturation.json')
+    .then((x) => (x.ok ? x.json() : null))
+    .catch(() => null);
+  return saturationPromise;
+}
+
 /** 동 단위 집계: 시군구별 파일을 필요할 때만 로드 */
 const dongCache = new Map();
 export function loadDong(sido, sgg) {

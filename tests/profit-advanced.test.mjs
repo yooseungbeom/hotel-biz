@@ -54,3 +54,28 @@ test('손익분기 가동률 검산: 이자·직예약 포함해도 그 가동�
   const atBep = profit({ ...p, occ: bepOcc });
   assert.ok(Math.abs(atBep.netMonthly) < 1); // 원 단위 오차
 });
+
+test('대실: 매출·수수료·청소비 반영, 0이면 기존과 동일', () => {
+  const noDu = profit(base);
+  const du = profit({ ...base, dayUsePrice: 30000, dayUseCount: 5 });
+  const dayUses = 5 * DAYS_PER_MONTH;
+  assert.equal(du.dayUseRevenue, dayUses * 30000);
+  assert.ok(Math.abs(du.feeCost - (du.grossRevenue + du.dayUseRevenue) * 0.2) < 1e-6);
+  assert.ok(Math.abs(du.variableCost - noDu.variableCost - dayUses * 10000) < 1e-6);
+  // 대실 공헌이익만큼 순익 증가, 손익분기 가동률 하락
+  const margin = du.dayUseRevenue * 0.8 - dayUses * 10000;
+  assert.ok(Math.abs(du.netMonthly - noDu.netMonthly - margin) < 1e-6);
+  assert.ok(du.bepOcc < noDu.bepOcc);
+  assert.equal(noDu.dayUseRevenue, 0);
+});
+
+test('대실 손익분기 검산: 그 가동률에서 순익 0, 대실이 고정비 전부 메우면 0', () => {
+  const p = { ...base, dayUsePrice: 30000, dayUseCount: 5 };
+  const { bepOcc } = profit(p);
+  const atBep = profit({ ...p, occ: bepOcc });
+  assert.ok(Math.abs(atBep.netMonthly) < 1);
+  // 대실 이익 >= 고정비면 숙박 0건이어도 흑자 → BEP 가동률 0, BEP 요금은 변동비만 커버하면 됨
+  const huge = profit({ ...base, dayUsePrice: 100000, dayUseCount: 100 });
+  assert.equal(huge.bepOcc, 0);
+  assert.equal(huge.bepAdr, 10000 / 0.8); // varCost/(1-수수료)
+});

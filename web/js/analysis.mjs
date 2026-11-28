@@ -1,4 +1,4 @@
-import { loadCore, loadDong, loadVisitors, getAgg, sumBy } from './data.mjs';
+import { loadCore, loadDong, loadVisitors, loadSaturation, getAgg, sumBy } from './data.mjs';
 import { groupedBars, hBars, lineChart } from './charts.mjs';
 import { fmtInt, fmtPct, CATS, catLabel } from './format.mjs';
 import { judge } from './signals.mjs';
@@ -9,6 +9,7 @@ const state = { sido: '전국', sgg: '전체', dong: '전체', cats: new Set(ALL
 let regionsData = null;
 let dongData = null; // 현재 시군구의 동별 집계
 let visitorsData = null; // 관광공사 방문자 월 집계
+let satData = null; // 포화도(객실당 숙박 수요) 시군구 집계
 export const getAnalysisState = () => ({ ...state, cats: [...state.cats] });
 
 export async function initAnalysis() {
@@ -23,6 +24,9 @@ export async function initAnalysis() {
   loadVisitors().then((v) => {
     if (v) { visitorsData = v; render(); }
     else renderVisitors(); // 수집 전 안내 문구
+  });
+  loadSaturation().then((s) => {
+    if (s) { satData = s; render(); }
   });
   const updated = document.getElementById('data-updated');
   if (meta?.generated) updated.textContent = `${meta.generated.slice(0, 10)} 기준`;
@@ -163,6 +167,14 @@ function visitorsFor() {
   return node ? { node, scope } : null;
 }
 
+/** 현재 선택 지역의 포화도 (시군구 단위, 동 선택 시 소속 시군구) */
+function saturationFor() {
+  if (!satData || state.sido === '전국' || state.sgg === '전체') return null;
+  let e = satData.bySgg?.[`${state.sido}|${state.sgg}`];
+  if (!e && state.sgg.includes(' ')) e = satData.bySgg?.[`${state.sido}|${state.sgg.split(' ')[0]}`];
+  return e || null;
+}
+
 /** 수요 측 지표: 최근 12개월 합·전년 대비·외지인 비중 */
 function demandMetrics(node) {
   const n = visitorsData.months.length;
@@ -203,6 +215,7 @@ function renderSignals(agg, cats) {
     netRatio: sup.open > 0 ? (sup.opens3 - sup.closes3) / sup.open : null,
     yoy: dem?.yoy ?? null,
     outRatio: dem?.outRatio ?? null,
+    sat: saturationFor(),
   });
   box.innerHTML =
     `<div class="signal-head ${res.overall || ''}"><span class="signal-lamp ${res.overall || ''}"></span><span class="verdict">${res.label}</span>` +
