@@ -7,6 +7,7 @@
   "scripts": {
     "probe": "node collector/probe.mjs",
     "collect": "node collector/collect.mjs",
+    "visitors": "node collector/visitors.mjs",
     "test": "node --test \"tests/**/*.test.mjs\""
   },
   "engines": {

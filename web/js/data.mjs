@@ -31,6 +31,15 @@ export function loadListings() {
   return listingsPromise;
 }
 
+/** 방문자 수요 (관광공사 DataLab, 월 집계) — 없으면 null */
+let visitorsPromise = null;
+export function loadVisitors() {
+  visitorsPromise ??= fetch('data/visitors.json')
+    .then((x) => (x.ok ? x.json() : null))
+    .catch(() => null);
+  return visitorsPromise;
+}
+
 /** 동 단위 집계: 시군구별 파일을 필요할 때만 로드 */
 const dongCache = new Map();
 export function loadDong(sido, sgg) {

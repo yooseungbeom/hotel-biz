@@ -214,6 +214,24 @@ table.sens td { border-radius: 4px; }
   border: 1px solid var(--status-warn); color: var(--text-1);
   border-radius: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 12px;
 }
+/* 상권 신호등 */
+.signal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.signal-lamp { width: 18px; height: 18px; border-radius: 50%; flex: none; background: var(--axis); }
+.signal-lamp.good { background: var(--status-good); }
+.signal-lamp.warn { background: var(--status-warn); }
+.signal-lamp.bad { background: var(--status-critical); }
+.signal-head .verdict { font-size: 17px; font-weight: 700; }
+.signal-head .hint { font-size: 12px; color: var(--text-2); }
+.signal-rows { display: grid; gap: 7px; }
+.signal-row { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
+.signal-row .mark { width: 9px; height: 9px; border-radius: 50%; flex: none; align-self: center; background: var(--axis); }
+.signal-row .mark.good { background: var(--status-good); }
+.signal-row .mark.warn { background: var(--status-warn); }
+.signal-row .mark.bad { background: var(--status-critical); }
+.signal-row .lbl { color: var(--text-2); min-width: 112px; flex: none; }
+.signal-row b { font-variant-numeric: tabular-nums; }
+.signal-row .why { color: var(--text-2); }
+
 @media (max-width: 520px) {
   .calc-grid { grid-template-columns: 1fr 1fr; }
   main { padding: 12px 12px 72px; }

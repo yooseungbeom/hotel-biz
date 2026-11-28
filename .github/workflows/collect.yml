@@ -34,6 +34,11 @@ jobs:
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         run: node collector/collect.mjs
+      - name: 방문자 수요 수집 (관광공사 DataLab)
+        continue-on-error: true # 실패해도 인허가 데이터 배포는 진행
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+        run: node collector/visitors.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -1,11 +1,13 @@
-import { loadCore, loadDong, getAgg, sumBy } from './data.mjs';
-import { groupedBars, hBars } from './charts.mjs';
+import { loadCore, loadDong, loadVisitors, getAgg, sumBy } from './data.mjs';
+import { groupedBars, hBars, lineChart } from './charts.mjs';
 import { fmtInt, fmtPct, CATS, catLabel } from './format.mjs';
+import { judge } from './signals.mjs';
 
 const ALL_CATS = CATS.map((c) => c.id);
 const state = { sido: '전국', sgg: '전체', dong: '전체', cats: new Set(ALL_CATS.filter((c) => c !== 'other')) };
 let regionsData = null;
 let dongData = null; // 현재 시군구의 동별 집계
+let visitorsData = null; // 관광공사 방문자 월 집계
 export const getAnalysisState = () => ({ ...state, cats: [...state.cats] });
 
 export async function initAnalysis() {
@@ -17,6 +19,10 @@ export async function initAnalysis() {
     return;
   }
   banner.hidden = true;
+  loadVisitors().then((v) => {
+    if (v) { visitorsData = v; render(); }
+    else renderVisitors(); // 수집 전 안내 문구
+  });
   const updated = document.getElementById('data-updated');
   if (meta?.generated) updated.textContent = `${meta.generated.slice(0, 10)} 기준`;
 
@@ -109,10 +115,147 @@ function currentAgg() {
 function render() {
   const agg = currentAgg();
   const cats = [...state.cats];
+  renderSignals(agg, cats);
   renderTiles(agg, cats);
   renderYearly(agg, cats);
   renderCatMix(agg);
   renderDong(agg, cats);
+  renderVisitors();
+}
+
+/** 공급 측 지표 묶음 (타일·신호등 공유) */
+function supplyMetrics(agg, cats) {
+  const open = sumBy(agg.open, cats);
+  const nowY = new Date().getFullYear();
+  let closed5 = 0, opens3 = 0, closes3 = 0;
+  for (let y = nowY - 4; y <= nowY; y++) closed5 += sumBy(agg.closesByYear?.[y], cats);
+  for (let y = nowY - 2; y <= nowY; y++) {
+    opens3 += sumBy(agg.opensByYear?.[y], cats);
+    closes3 += sumBy(agg.closesByYear?.[y], cats);
+  }
+  let sn = 0, sa = 0;
+  for (const c of cats) {
+    const s = agg.surv?.[c];
+    if (s) { sn += s.n; sa += s.alive; }
+  }
+  return {
+    open, closed5, opens3, closes3,
+    closureRate: open + closed5 > 0 ? closed5 / (open + closed5) : null,
+    survival: sn > 0 ? sa / sn : null,
+    survN: sn,
+  };
+}
+
+/** 현재 선택 지역의 방문자 노드 (동 선택 시 시군구 자료로 대체) */
+function visitorsFor() {
+  if (!visitorsData) return null;
+  if (state.sido === '전국') return { node: visitorsData.nat, scope: '전국' };
+  if (state.sgg === '전체') return { node: visitorsData.sido?.[state.sido], scope: state.sido };
+  let node = visitorsData.sgg?.[`${state.sido}|${state.sgg}`];
+  let scope = `${state.sido} ${state.sgg}`;
+  if (!node && state.sgg.includes(' ')) {
+    const city = state.sgg.split(' ')[0];
+    node = visitorsData.sgg?.[`${state.sido}|${city}`];
+    scope = `${state.sido} ${city} 전체`;
+  }
+  if (node && state.dong !== '전체') scope += ' (시군구 단위 자료)';
+  return node ? { node, scope } : null;
+}
+
+/** 수요 측 지표: 최근 12개월 합·전년 대비·외지인 비중 */
+function demandMetrics(node) {
+  const n = visitorsData.months.length;
+  if (n < 12) return null;
+  const tot = (i) => (node.local[i] || 0) + (node.out[i] || 0) + (node.frgn[i] || 0);
+  let last12 = 0, out12 = 0;
+  for (let i = n - 12; i < n; i++) {
+    last12 += tot(i);
+    out12 += (node.out[i] || 0) + (node.frgn[i] || 0);
+  }
+  let prev12 = null;
+  if (n >= 24) {
+    prev12 = 0;
+    for (let i = n - 24; i < n - 12; i++) prev12 += tot(i);
+  }
+  return {
+    last12,
+    yoy: prev12 > 0 ? last12 / prev12 - 1 : null,
+    outRatio: last12 > 0 ? out12 / last12 : null,
+  };
+}
+
+const LV_LABEL = { good: '좋음', warn: '주의', bad: '위험' };
+
+function renderSignals(agg, cats) {
+  const box = document.getElementById('signal-box');
+  if (!agg) {
+    box.innerHTML = '<div class="placeholder">데이터 없음</div>';
+    return;
+  }
+  const sup = supplyMetrics(agg, cats);
+  const vf = visitorsFor();
+  const dem = vf?.node ? demandMetrics(vf.node) : null;
+  const res = judge({
+    closureRate: sup.closureRate,
+    survival: sup.survival,
+    survN: sup.survN,
+    netRatio: sup.open > 0 ? (sup.opens3 - sup.closes3) / sup.open : null,
+    yoy: dem?.yoy ?? null,
+    outRatio: dem?.outRatio ?? null,
+  });
+  box.innerHTML =
+    `<div class="signal-head"><span class="signal-lamp ${res.overall || ''}"></span><span class="verdict">${res.label}</span>` +
+    (dem && vf ? `<span class="hint">수요: ${vf.scope} 기준</span>` : '') +
+    `</div><div class="signal-rows">` +
+    res.signals
+      .map((s) =>
+        s.level
+          ? `<div class="signal-row"><span class="mark ${s.level}"></span><span class="lbl">${s.label}</span><b>${s.value ?? ''}</b><span class="why">${s.desc} · ${LV_LABEL[s.level]}</span></div>`
+          : `<div class="signal-row"><span class="mark"></span><span class="lbl">${s.label}</span><span class="why">${s.desc}</span></div>`,
+      )
+      .join('') +
+    `</div>`;
+}
+
+const fmtPeople = (v) =>
+  v >= 1e8 ? `${(v / 1e8).toFixed(1)}억` : v >= 1e4 ? `${Math.round(v / 1e4).toLocaleString('ko-KR')}만` : Math.round(v).toLocaleString('ko-KR');
+
+function renderVisitors() {
+  const hint = document.getElementById('visitors-hint');
+  const box = document.getElementById('chart-visitors');
+  const tiles = document.getElementById('visitor-tiles');
+  if (!visitorsData) {
+    hint.textContent = '';
+    tiles.innerHTML = '';
+    box.innerHTML = '<div class="placeholder">관광공사 방문자 데이터 수집 전 — 다음 자동 수집 후 표시됩니다</div>';
+    return;
+  }
+  const vf = visitorsFor();
+  if (!vf?.node) {
+    hint.textContent = '';
+    tiles.innerHTML = '';
+    box.innerHTML = '<div class="placeholder">이 지역의 방문자 자료가 없습니다</div>';
+    return;
+  }
+  hint.textContent = `· ${vf.scope} · 월 합계 (KT·SKT 이동통신 기반)`;
+  lineChart(box, {
+    labels: visitorsData.months,
+    series: [
+      { name: '현지인', color: 'var(--cat-motel)', values: vf.node.local },
+      { name: '외지인', color: 'var(--cat-hotel)', values: vf.node.out },
+      { name: '외국인', color: 'var(--cat-hostel)', values: vf.node.frgn },
+    ],
+    formatY: fmtPeople,
+  });
+  const dem = demandMetrics(vf.node);
+  if (!dem) { tiles.innerHTML = ''; return; }
+  const yoyTxt = dem.yoy == null ? '–' : `${dem.yoy >= 0 ? '+' : ''}${(dem.yoy * 100).toFixed(1)}%`;
+  const yoyCls = dem.yoy == null ? '' : dem.yoy > 0.03 ? 'signal-good' : dem.yoy < -0.05 ? 'signal-bad' : '';
+  tiles.innerHTML = [
+    `<div class="tile"><div class="label">최근 12개월 방문자</div><div class="value">${fmtPeople(dem.last12)}<span class="unit">명</span></div><div class="sub">현지인+외지인+외국인</div></div>`,
+    `<div class="tile ${yoyCls}"><div class="label">전년 대비</div><div class="value">${yoyTxt}</div><div class="sub">직전 12개월과 비교</div></div>`,
+    `<div class="tile"><div class="label">외지인·외국인 비중</div><div class="value">${dem.outRatio == null ? '–' : fmtPct(dem.outRatio)}</div><div class="sub">숙박 수요의 원천</div></div>`,
+  ].join('');
 }
 
 function renderTiles(agg, cats) {
@@ -121,20 +264,8 @@ function renderTiles(agg, cats) {
     box.innerHTML = '<div class="tile"><div class="label">데이터 없음</div></div>';
     return;
   }
-  const open = sumBy(agg.open, cats);
+  const { open, closed5, closureRate, survival, survN: sn } = supplyMetrics(agg, cats);
   const closedAll = sumBy(agg.closed, cats);
-  // 최근 5년 폐업 수
-  const nowY = new Date().getFullYear();
-  let closed5 = 0;
-  for (let y = nowY - 4; y <= nowY; y++) closed5 += sumBy(agg.closesByYear?.[y], cats);
-  const closureRate = open + closed5 > 0 ? closed5 / (open + closed5) : null;
-  // 5년 생존율
-  let sn = 0, sa = 0;
-  for (const c of cats) {
-    const s = agg.surv?.[c];
-    if (s) { sn += s.n; sa += s.alive; }
-  }
-  const survival = sn > 0 ? sa / sn : null;
   const roomsSum = sumBy(agg.roomsSum, cats);
   const roomsN = sumBy(agg.roomsN, cats);
   const avgRooms = roomsN > 0 ? roomsSum / roomsN : null;

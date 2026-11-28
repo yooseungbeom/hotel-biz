@@ -104,6 +104,91 @@ export function groupedBars(container, { categories, series, formatY = (v) => v.
   container.appendChild(wrap);
 }
 
+/** 월별 다계열 선 차트. series: [{name, color, values}] (labels와 길이 동일) */
+export function lineChart(container, { labels, series, formatY = (v) => v.toLocaleString('ko-KR') }) {
+  container.innerHTML = '';
+  const W = 720, H = 240, M = { t: 10, r: 10, b: 26, l: 48 };
+  const iw = W - M.l - M.r, ih = H - M.t - M.b;
+  const n = labels.length;
+  const maxV = niceMax(Math.max(1, ...series.flatMap((s) => s.values)));
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
+
+  const legend = document.createElement('div');
+  legend.className = 'legend';
+  for (const s of series) {
+    const k = document.createElement('span');
+    k.className = 'key';
+    k.innerHTML = `<span class="swatch" style="background:${s.color}"></span>${s.name}`;
+    legend.appendChild(k);
+  }
+  container.appendChild(legend);
+
+  for (let i = 0; i <= 4; i++) {
+    const y = M.t + (ih * i) / 4;
+    svg.appendChild(el('line', { x1: M.l, x2: W - M.r, y1: y, y2: y, stroke: 'var(--grid)', 'stroke-width': 1 }));
+    const label = el('text', { x: M.l - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 10, fill: 'var(--text-2)' });
+    label.textContent = formatY(Math.round(maxV * (1 - i / 4)));
+    svg.appendChild(label);
+  }
+  svg.appendChild(el('line', { x1: M.l, x2: W - M.r, y1: M.t + ih, y2: M.t + ih, stroke: 'var(--axis)', 'stroke-width': 1 }));
+
+  const xAt = (i) => M.l + (n <= 1 ? iw / 2 : (iw * i) / (n - 1));
+  const yAt = (v) => M.t + ih - (Math.max(0, v) / maxV) * ih;
+
+  // x축 라벨 ('25.01 축약, 혼잡 방지 간격)
+  const step = Math.max(1, Math.ceil(n / 8));
+  labels.forEach((l, i) => {
+    if (i % step !== 0 && i !== n - 1) return;
+    const t = el('text', { x: xAt(i), y: H - 8, 'text-anchor': 'middle', 'font-size': 10, fill: 'var(--text-2)' });
+    t.textContent = `'${String(l).slice(2).replace('-', '.')}`;
+    svg.appendChild(t);
+  });
+
+  for (const s of series) {
+    const d = s.values.map((v, i) => `${i ? 'L' : 'M'}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join('');
+    svg.appendChild(el('path', { d, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+  }
+
+  // 호버: 크로스헤어 + 각 계열 점 + 툴팁
+  const cross = el('line', { y1: M.t, y2: M.t + ih, stroke: 'var(--axis)', 'stroke-width': 1, visibility: 'hidden' });
+  svg.appendChild(cross);
+  const dots = series.map((s) => {
+    const c = el('circle', { r: 4, fill: s.color, stroke: 'var(--surface-1)', 'stroke-width': 2, visibility: 'hidden' });
+    svg.appendChild(c);
+    return c;
+  });
+  const hit = el('rect', { x: M.l - 8, y: M.t, width: iw + 16, height: ih, fill: 'transparent' });
+  hit.addEventListener('pointermove', (e) => {
+    const rect = svg.getBoundingClientRect();
+    const px = ((e.clientX - rect.left) / rect.width) * W;
+    const i = Math.max(0, Math.min(n - 1, Math.round(((px - M.l) / iw) * (n - 1))));
+    const x = xAt(i);
+    cross.setAttribute('x1', x);
+    cross.setAttribute('x2', x);
+    cross.setAttribute('visibility', 'visible');
+    series.forEach((s, si) => {
+      dots[si].setAttribute('cx', x);
+      dots[si].setAttribute('cy', yAt(s.values[i] || 0));
+      dots[si].setAttribute('visibility', 'visible');
+    });
+    showTip(
+      `<div class="t">${labels[i]}</div>` +
+        series.map((s) => `<div class="row"><span class="swatch" style="background:${s.color}"></span>${s.name} <b style="margin-left:auto">${formatY(s.values[i] || 0)}</b></div>`).join(''),
+      e.clientX, e.clientY,
+    );
+  });
+  hit.addEventListener('pointerleave', () => {
+    cross.setAttribute('visibility', 'hidden');
+    for (const d of dots) d.setAttribute('visibility', 'hidden');
+    hideTip();
+  });
+  svg.appendChild(hit);
+
+  const wrap = document.createElement('div');
+  wrap.appendChild(svg);
+  container.appendChild(wrap);
+}
+
 /** 가로 막대 (단일 척도, 항목별 색 지정 가능) */
 export function hBars(container, items, { formatV = (v) => v.toLocaleString('ko-KR'), color = 'var(--seq-3)' } = {}) {
   container.innerHTML = '';

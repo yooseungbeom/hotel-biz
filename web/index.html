@@ -41,6 +41,11 @@
         <div class="chips" id="cat-chips" role="group" aria-label="업종 필터"></div>
       </div>
 
+      <div class="card" id="card-signal">
+        <h2>상권 신호등 <span class="hint">· "이 지역에서 될까" 종합 판정</span></h2>
+        <div id="signal-box"></div>
+      </div>
+
       <div class="tiles" id="stat-tiles"></div>
 
       <div class="card">
@@ -59,15 +64,17 @@
       </div>
 
       <div class="card">
-        <h2>방문 수요</h2>
-        <div class="placeholder">한국관광공사 방문자 데이터 연동 예정 (2단계)</div>
+        <h2>방문자 수요 <span class="hint" id="visitors-hint"></span></h2>
+        <div id="chart-visitors" class="chart-wrap"></div>
+        <div class="tiles" id="visitor-tiles" style="margin-top:10px"></div>
       </div>
 
       <div class="btn-row">
         <button class="btn" id="btn-to-calc">이 지역 조건으로 수익 계산 →</button>
       </div>
       <p class="note" style="margin-top:12px">
-        출처: 행정안전부 지방행정 인허가 데이터(매일 갱신, 2일 전 기준). 객실 수는 신고값으로 실제와 다를 수 있음.
+        출처: 행정안전부 지방행정 인허가 데이터(매일 갱신, 2일 전 기준) · 한국관광공사 관광빅데이터(KT·SKT 이동통신 기반 방문자 추계).
+        객실 수는 신고값, 신호등 판정은 휴리스틱 기준으로 참고용.
       </p>
     </section>
 
