@@ -8,14 +8,30 @@ export function regionKeyword(sgg = '') {
   return t.endsWith('시') && t.length > 2 ? t.slice(0, -1) : t;
 }
 
+/**
+ * 핵심 브랜드명: 인허가 상호에서 첫 숙박 키워드까지만.
+ * 예: '뷰호텔스탠다드'→'뷰호텔' — 예약사이트 등록명과 띄어쓰기·수식어가 달라
+ * 전체 상호로는 검색이 안 되는 경우가 많아, 짧게 검색해 목록에서 고르게 한다.
+ */
+const LODGING_WORDS = ['게스트하우스', '호스텔', '리조트', '펜션', '스테이', '호텔', '모텔', '여관', '민박'];
+export function brandCore(name = '') {
+  const n = name.trim();
+  for (const w of LODGING_WORDS) {
+    const i = n.indexOf(w);
+    if (i > 0) return n.slice(0, i + w.length);
+  }
+  return n;
+}
+
 export function deepLinks(name, sgg = '') {
-  const kw = `${regionKeyword(sgg)} ${name}`.trim();
-  const q = encodeURIComponent(kw);
+  const region = regionKeyword(sgg);
+  const full = encodeURIComponent(`${region} ${name}`.trim());
+  const core = encodeURIComponent(`${region} ${brandCore(name)}`.trim());
   return [
-    { label: '네이버', url: `https://search.naver.com/search.naver?query=${q}` },
-    { label: '야놀자', url: `https://www.yanolja.com/search/${q}` }, // NOL 검색으로 자동 연결
-    { label: '여기어때', url: `https://www.yeogi.com/domestic-accommodations?keyword=${q}` },
-    { label: '부킹닷컴', url: `https://www.booking.com/searchresults.ko.html?ss=${q}` },
+    { label: '네이버', url: `https://search.naver.com/search.naver?query=${full}` }, // 통합검색은 전체 상호에 강함
+    { label: '야놀자', url: `https://www.yanolja.com/search/${core}` }, // NOL 검색으로 자동 연결, 정확일치 성향이라 짧게
+    { label: '여기어때', url: `https://www.yeogi.com/domestic-accommodations?keyword=${core}` },
+    { label: '부킹닷컴', url: `https://www.booking.com/searchresults.ko.html?ss=${core}` },
   ];
 }
 

@@ -2,13 +2,25 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deepLinks, summarizeRates, ratesForPlace, encodeShare, decodeShare } from '../web/js/rates.mjs';
 
-test('deepLinks: 4개 사이트, 지역 키워드+상호 인코딩', () => {
-  const links = deepLinks('호텔 한강', '마포구');
+test('deepLinks: 4개 사이트 — 네이버는 전체 상호, OTA는 핵심 브랜드명', () => {
+  const links = deepLinks('뷰호텔스탠다드', '천안시 서북구');
   assert.equal(links.length, 4);
-  assert.ok(links[0].url.includes(encodeURIComponent('마포구 호텔 한강')));
-  assert.ok(links[1].url.includes('yanolja.com/search/'));
+  assert.ok(links[0].url.includes(encodeURIComponent('천안 뷰호텔스탠다드'))); // 네이버: 전체
+  assert.ok(links[1].url.includes(encodeURIComponent('천안 뷰호텔'))); // 야놀자: 핵심만
+  assert.ok(!decodeURIComponent(links[1].url).includes('스탠다드'));
   assert.ok(links[2].url.includes('yeogi.com/domestic-accommodations?keyword='));
   assert.ok(links[3].url.includes('booking.com'));
+});
+
+test('brandCore: 첫 숙박 키워드까지 자르되 키워드로 시작하면 그대로', async () => {
+  const { brandCore } = await import('../web/js/rates.mjs');
+  assert.equal(brandCore('뷰호텔스탠다드'), '뷰호텔');
+  assert.equal(brandCore('뷰 호텔(VIEW Hotel)'), '뷰 호텔');
+  assert.equal(brandCore('호텔리움'), '호텔리움'); // 키워드가 맨 앞이면 자르지 않음
+  assert.equal(brandCore('신라스테이천안'), '신라스테이');
+  assert.equal(brandCore('한옥마을민박집'), '한옥마을민박');
+  assert.equal(brandCore('써니게스트하우스2호점'), '써니게스트하우스');
+  assert.equal(brandCore('별채'), '별채'); // 키워드 없으면 그대로
 });
 
 test('regionKeyword: 시는 접미사 제거, 구·군은 그대로', async () => {
