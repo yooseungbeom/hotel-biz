@@ -1,5 +1,6 @@
 import { profit, sensitivity } from './profit-model.mjs';
 import { fmtPct, fmtEokManwon } from './format.mjs';
+import { readRates, deleteRate, mergeRates, summarizeRates, refFor, saveRef, readRefs } from './rates.mjs';
 
 const $ = (id) => document.getElementById(id);
 const inputs = ['rooms', 'adr', 'occ', 'fee', 'rent', 'labor', 'fixed', 'var', 'deposit', 'capex'];
@@ -138,8 +139,59 @@ function renderScenarios() {
   );
 }
 
+// ── 요금 조사 기록 목록 ─────────────────────────────────────
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function renderRates() {
+  const list = readRates().sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.ts || '').localeCompare(a.ts || ''));
+  const card = $('rates-card');
+  card.hidden = list.length === 0;
+  if (!list.length) return;
+  $('rates-summary').textContent = `· ${list.length}건 (지도·지역 분석의 숙소에서 기록)`;
+  $('rates-list').innerHTML = list
+    .slice(0, 50)
+    .map(
+      (r) => `<div class="rate-row">
+        <span>${r.date} · ${esc(r.name)}${r.room ? ` · ${esc(r.room)}` : ''}${r.dong ? ` <span class="sub">${esc(r.sgg || '')} ${esc(r.dong)}</span>` : ''}</span>
+        <b>${r.soldout ? '마감' : `${Number(r.price).toLocaleString('ko-KR')}원`}</b>
+        ${r.memo ? `<span class="sub">${esc(r.memo)}</span>` : ''}
+        <button type="button" class="chip" data-del="${r.id}">삭제</button>
+      </div>`,
+    )
+    .join('');
+  $('rates-list').querySelectorAll('[data-del]').forEach((b) =>
+    b.addEventListener('click', () => { deleteRate(b.dataset.del); renderRates(); }),
+  );
+}
+
+// ── 지역 참고 시세 ──────────────────────────────────────────
+let refLabel = '전국';
+function loadRefInputs() {
+  $('ref-label').textContent = `· ${refLabel}`;
+  const ref = refFor(refLabel);
+  $('ref-adr').value = ref?.adr ?? '';
+  $('ref-occ').value = ref?.occ ?? '';
+  $('ref-note').value = ref?.note ?? '';
+}
+
 export function initCalc() {
   for (const id of inputs) $(`c-${id}`).addEventListener('input', render);
+  $('btn-ref-save').addEventListener('click', () => {
+    const adr = Number($('ref-adr').value) || null;
+    const occ = Number($('ref-occ').value) || null;
+    const note = $('ref-note').value.trim() || null;
+    saveRef(refLabel, adr || occ || note ? { adr, occ, note } : null);
+    loadRefInputs();
+  });
+  $('btn-ref-apply').addEventListener('click', () => {
+    const adr = Number($('ref-adr').value) || 0;
+    const occ = Number($('ref-occ').value) || 0;
+    if (adr > 0) $('c-adr').value = adr;
+    if (occ > 0) $('c-occ').value = occ;
+    render();
+  });
+  loadRefInputs();
+  renderRates();
   $('btn-save-scenario').addEventListener('click', () => {
     const name = prompt('시나리오 이름', `${new Date().toLocaleDateString('ko-KR')} 후보지`);
     if (!name) return;
@@ -150,7 +202,7 @@ export function initCalc() {
   });
   $('btn-export').addEventListener('click', () => {
     const blob = new Blob(
-      [JSON.stringify({ app: 'hotel-biz', exportedAt: new Date().toISOString(), scenarios: readScenarios(), current: currentValues() }, null, 2)],
+      [JSON.stringify({ app: 'hotel-biz', exportedAt: new Date().toISOString(), scenarios: readScenarios(), current: currentValues(), rates: readRates(), refs: readRefs() }, null, 2)],
       { type: 'application/json' },
     );
     const a = document.createElement('a');
@@ -166,8 +218,12 @@ export function initCalc() {
       const j = JSON.parse(await f.text());
       const incoming = Array.isArray(j.scenarios) ? j.scenarios : [];
       writeScenarios([...readScenarios(), ...incoming]);
+      if (Array.isArray(j.rates)) mergeRates(j.rates);
+      if (j.refs && typeof j.refs === 'object') for (const [k, v] of Object.entries(j.refs)) if (!refFor(k)) saveRef(k, v);
       if (j.current) applyValues(j.current);
       renderScenarios();
+      renderRates();
+      loadRefInputs();
     } catch {
       alert('가져올 수 없는 파일입니다.');
     }
@@ -177,13 +233,26 @@ export function initCalc() {
   render();
 }
 
+/** 계산기 탭 재진입 시 기록·참고 시세 새로고침 */
+export function refreshCalcExtras() {
+  renderRates();
+  loadRefInputs();
+}
+
 /** 지역 분석 → 계산기 컨텍스트 적용 */
 export function applyRegionContext(ctx) {
   const hint = $('calc-region-hint');
   if (!ctx) { hint.textContent = ''; return; }
-  hint.textContent = `· ${ctx.label}${ctx.avgRooms ? ` (지역 평균 객실 ${ctx.avgRooms}실 반영)` : ''}`;
-  if (ctx.avgRooms) {
-    $('c-rooms').value = ctx.avgRooms;
-    render();
-  }
+  // 내가 기록한 이 지역 요금 평균을 힌트로
+  const sum = ctx.sgg ? summarizeRates(readRates(), { sgg: ctx.sgg, dong: ctx.dong || undefined }) : null;
+  hint.textContent =
+    `· ${ctx.label}` +
+    (ctx.avgRooms ? ` (지역 평균 객실 ${ctx.avgRooms}실 반영)` : '') +
+    (sum ? ` · 내 기록 평균 ${sum.avg.toLocaleString('ko-KR')}원 (${sum.n}건)` : '');
+  refLabel = ctx.label || '전국';
+  loadRefInputs();
+  renderRates();
+  if (ctx.avgRooms) $('c-rooms').value = ctx.avgRooms;
+  if (sum?.avg) $('c-adr').value = sum.avg;
+  render();
 }

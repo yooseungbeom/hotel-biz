@@ -13,8 +13,10 @@ test('buildMapData: 시도별 분할과 필드 순서', () => {
   assert.deepEqual(Object.keys(bySido).sort(), ['부산', '서울']);
   assert.equal(bySido['서울'][0].length, MAP_FIELDS.length);
   assert.equal(bySido['서울'][0][MAP_FIELDS.indexOf('name')], '테스트');
-  // svc·sido 등 비포함 → addr가 마지막
-  assert.equal(MAP_FIELDS[MAP_FIELDS.length - 1], 'addr');
+  // 동 단위 목록 필터용으로 sgg·dong 포함, sido는 파일명으로 대체
+  assert.equal(bySido['서울'][0][MAP_FIELDS.indexOf('sgg')], '마포구');
+  assert.equal(bySido['서울'][0][MAP_FIELDS.indexOf('dong')], '서교동');
+  assert.ok(!MAP_FIELDS.includes('sido') && !MAP_FIELDS.includes('svc'));
 });
 
 test('buildMapData: 지역 중심점 = 좌표 평균, bbox 계산', () => {

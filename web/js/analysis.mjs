@@ -2,6 +2,7 @@ import { loadCore, loadDong, loadVisitors, getAgg, sumBy } from './data.mjs';
 import { groupedBars, hBars, lineChart } from './charts.mjs';
 import { fmtInt, fmtPct, CATS, catLabel } from './format.mjs';
 import { judge } from './signals.mjs';
+import { openPlaceList } from './placelist.mjs';
 
 const ALL_CATS = CATS.map((c) => c.id);
 const state = { sido: '전국', sgg: '전체', dong: '전체', cats: new Set(ALL_CATS.filter((c) => c !== 'other')) };
@@ -308,9 +309,19 @@ function renderYearly(agg, cats) {
 
 function renderCatMix(agg) {
   const elBox = document.getElementById('chart-cats');
-  if (!agg) { elBox.innerHTML = '<div class="placeholder">데이터 없음</div>'; return; }
+  const hint = document.getElementById('cats-hint');
+  if (!agg) { elBox.innerHTML = '<div class="placeholder">데이터 없음</div>'; if (hint) hint.textContent = ''; return; }
+  const atDong = state.dong !== '전체';
+  if (hint) hint.textContent = atDong ? '· 막대를 누르면 숙소 목록·요금 기록' : '';
   const items = CATS
-    .map((c) => ({ label: c.label, value: agg.open?.[c.id] || 0, color: `var(--cat-${c.id})` }))
+    .map((c) => ({
+      label: c.label,
+      value: agg.open?.[c.id] || 0,
+      color: `var(--cat-${c.id})`,
+      onClick: atDong
+        ? () => openPlaceList({ sido: state.sido, sgg: state.sgg, dong: state.dong, cat: c.id })
+        : undefined,
+    }))
     .filter((i) => i.value > 0)
     .sort((a, b) => b.value - a.value);
   hBars(elBox, items, { formatV: (v) => `${v.toLocaleString('ko-KR')}곳` });
@@ -353,5 +364,8 @@ export function regionDefaults() {
   return {
     label: parts.join(' '),
     avgRooms: roomsN > 0 ? Math.round(roomsSum / roomsN) : null,
+    sido: state.sido !== '전국' ? state.sido : null,
+    sgg: state.sgg !== '전체' ? state.sgg : null,
+    dong: state.dong !== '전체' ? state.dong : null,
   };
 }

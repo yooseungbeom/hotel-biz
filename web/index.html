@@ -54,7 +54,7 @@
       </div>
 
       <div class="card">
-        <h2>영업 중 업종 구성</h2>
+        <h2>영업 중 업종 구성 <span class="hint" id="cats-hint"></span></h2>
         <div id="chart-cats" class="chart-wrap"></div>
       </div>
 
@@ -127,6 +127,25 @@
         <div style="overflow-x:auto"><table class="sens" id="sens-table"></table></div>
       </div>
 
+      <div class="card">
+        <h2>지역 참고 시세 <span class="hint" id="ref-label"></span></h2>
+        <p class="note" style="margin:0 0 8px">야놀자리서치 데이터랩 등에서 본 지역 평균을 적어두면 계산 기본값 힌트로 씁니다.</p>
+        <div class="ref-grid">
+          <label>평균 1박 요금(원)<input type="number" id="ref-adr" step="5000" min="0" placeholder="85000" /></label>
+          <label>평균 가동률(%)<input type="number" id="ref-occ" min="0" max="100" placeholder="62" /></label>
+          <label class="wide">출처 메모<input type="text" id="ref-note" placeholder="야놀자리서치 2026-10 ○○시" /></label>
+        </div>
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn ghost" id="btn-ref-save">저장</button>
+          <button class="btn ghost" id="btn-ref-apply">계산에 적용</button>
+        </div>
+      </div>
+
+      <div class="card" id="rates-card" hidden>
+        <h2>요금 조사 기록 <span class="hint" id="rates-summary"></span></h2>
+        <div id="rates-list"></div>
+      </div>
+
       <div class="btn-row">
         <button class="btn ghost" id="btn-save-scenario">시나리오 저장</button>
         <button class="btn ghost" id="btn-export">파일로 내보내기</button>
@@ -141,6 +160,13 @@
       </p>
     </section>
   </main>
+
+  <div class="modal-backdrop" id="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head"><h3 id="modal-title"></h3><button type="button" id="modal-close" aria-label="닫기">✕</button></div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
 
   <div class="viz-tooltip" id="viz-tooltip"></div>
   <script type="module" src="js/app.js"></script>

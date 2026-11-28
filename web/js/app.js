@@ -1,5 +1,5 @@
 import { initAnalysis, regionDefaults } from './analysis.mjs';
-import { initCalc, applyRegionContext } from './calc.mjs';
+import { initCalc, applyRegionContext, refreshCalcExtras } from './calc.mjs';
 import { hideTip } from './charts.mjs';
 
 // ── 테마 ───────────────────────────────────────────────────
@@ -32,6 +32,7 @@ async function show(view) {
     if (!mapInited) { mapInited = true; await initMapView(); }
     else resizeMap();
   }
+  if (view === 'calc') refreshCalcExtras(); // 다른 탭에서 추가한 요금 기록 반영
 }
 for (const t of tabs) t.addEventListener('click', () => show(t.dataset.view));
 

@@ -223,6 +223,56 @@ table.sens td { border-radius: 4px; }
 .zone-legend .key { display: inline-flex; align-items: center; gap: 5px; }
 .zone-legend .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 
+/* 숙소 목록·요금 기록 모달 */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 60;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.modal {
+  background: var(--surface-1); color: var(--text-1);
+  border: 1px solid var(--border); border-radius: 14px;
+  width: min(560px, 100%); max-height: min(78dvh, 640px);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.modal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 16px; border-bottom: 1px solid var(--border);
+}
+.modal-head h3 { margin: 0; font-size: 15px; }
+.modal-head button { border: none; background: none; color: var(--text-2); font-size: 16px; cursor: pointer; padding: 4px 6px; }
+.modal-body { padding: 12px 16px 16px; overflow-y: auto; }
+.place-row {
+  display: flex; flex-direction: column; gap: 1px; width: 100%; text-align: left;
+  border: none; background: none; cursor: pointer; color: var(--text-1);
+  padding: 9px 6px; border-bottom: 1px solid var(--grid); font-size: 14px;
+}
+.place-row:hover { background: color-mix(in srgb, var(--accent) 8%, var(--surface-1)); }
+.place-row .nm { font-weight: 600; }
+.place-row .meta { font-size: 12px; color: var(--accent); }
+.place-row .sub, .modal .sub { font-size: 12px; color: var(--text-2); }
+.deep-links, .popup-links { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 13px; margin: 8px 0; }
+.deep-links a, .popup-links a {
+  color: var(--accent); text-decoration: none; border: 1px solid var(--accent);
+  border-radius: 999px; padding: 3px 10px;
+}
+.popup-links { margin-top: 8px; }
+.popup-links .chip { padding: 3px 10px; font-size: 12px; }
+.rate-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-top: 10px; align-items: end; }
+.rate-form label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-2); }
+.rate-form label.chk { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; }
+.rate-form .wide { grid-column: 1 / -1; }
+.rate-form input { width: 100%; }
+.rate-row {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  padding: 7px 0; border-bottom: 1px solid var(--grid); font-size: 13px;
+}
+.rate-row b { font-variant-numeric: tabular-nums; }
+.rate-row .chip { margin-left: auto; padding: 2px 10px; font-size: 12px; }
+.ref-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
+.ref-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--text-2); }
+.ref-grid .wide { grid-column: 1 / -1; }
+
 /* 상권 신호등 */
 .signal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .signal-lamp { width: 18px; height: 18px; border-radius: 50%; flex: none; background: var(--axis); }

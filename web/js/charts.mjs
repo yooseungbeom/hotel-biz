@@ -223,6 +223,10 @@ export function hBars(container, items, { formatV = (v) => v.toLocaleString('ko-
       hit.addEventListener('pointermove', (e) => showTip(it.tip, e.clientX, e.clientY));
       hit.addEventListener('pointerleave', hideTip);
     }
+    if (it.onClick) {
+      hit.style.cursor = 'pointer';
+      hit.addEventListener('click', () => { hideTip(); it.onClick(); });
+    }
     svg.appendChild(hit);
   });
   container.appendChild(svg);

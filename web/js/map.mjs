@@ -3,6 +3,7 @@
 import { loadCore, loadMapIndex, loadMapSido, sumBy } from './data.mjs';
 import { CATS, catLabel } from './format.mjs';
 import { vworldKey, zoneTileUrl, zoneAt } from './vworld.mjs';
+import { deepLinks } from './rates.mjs';
 
 const MAPLIBRE_VER = '4.7.1';
 const DETAIL_ZOOM = 8.5; // 이 줌 이상 = 개별 점·클러스터, 미만 = 시군구 버블
@@ -100,12 +101,24 @@ function searchPlaces(q) {
 function placePopup(f) {
   const p = f.properties;
   const statusLabel = p.status === 'open' ? '영업 중' : p.status === 'closed' ? `폐업${p.close ? ` (${p.close})` : ''}` : '휴업';
+  let actions = '';
+  if (p.status === 'open' && p.name) {
+    const links = deepLinks(p.name, p.sgg || '');
+    const payload = encodeURIComponent(
+      JSON.stringify({ name: p.name, addr: p.addr, rooms: p.rooms, sgg: p.sgg, dong: p.dong }),
+    );
+    actions =
+      `<div class="popup-links">` +
+      links.map((l) => `<a href="${l.url}" target="_blank" rel="noopener noreferrer">${l.label} ↗</a>`).join('') +
+      `<button type="button" class="chip" data-rate-open="${payload}">요금 기록</button></div>`;
+  }
   return (
     `<strong>${p.name || '(상호 없음)'}</strong><br>` +
     `${catLabel(p.cat)} · ${statusLabel}<br>` +
     (p.rooms ? `객실 ${p.rooms}실<br>` : '') +
     (p.open ? `인허가 ${p.open}<br>` : '') +
-    `<span style="color:#888">${p.addr || ''}</span>`
+    `<span style="color:#888">${p.addr || ''}</span>` +
+    actions
   );
 }
 
@@ -124,6 +137,7 @@ function appendSido(sido, data) {
       properties: {
         name: r[idx.name], cat: r[idx.cat], status: r[idx.status],
         open: r[idx.open], close: r[idx.close], rooms: r[idx.rooms], addr: r[idx.addr],
+        sgg: r[idx.sgg], dong: r[idx.dong],
       },
     };
     allFeatures.push(f);

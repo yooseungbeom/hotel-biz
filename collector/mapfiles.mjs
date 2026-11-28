@@ -3,7 +3,7 @@
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const MAP_FIELDS = ['name', 'cat', 'status', 'open', 'close', 'lng', 'lat', 'rooms', 'addr'];
+export const MAP_FIELDS = ['name', 'cat', 'status', 'open', 'close', 'lng', 'lat', 'rooms', 'addr', 'sgg', 'dong'];
 export const ETC_SIDO = '기타'; // 주소 파싱 실패분
 
 const r4 = (v) => Math.round(v * 1e4) / 1e4;
