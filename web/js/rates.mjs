@@ -22,6 +22,25 @@ const safeSet = (k, v) => {
 };
 
 export const readRates = () => safeGet(RATES_KEY) || [];
+
+// 내 이름 (기록자 표시용, 이 기기에 기억)
+const AUTHOR_KEY = 'hotelbiz.author.v1';
+export const getAuthor = () => {
+  try { return localStorage.getItem(AUTHOR_KEY) || ''; } catch { return ''; }
+};
+export const setAuthor = (name) => {
+  try { localStorage.setItem(AUTHOR_KEY, name); } catch { /* 무시 */ }
+};
+
+/** 기록 목록의 작성자들 (기록 많은 순) */
+export function authorsOf(list) {
+  const cnt = new Map();
+  for (const r of list) {
+    const by = r.by || '미지정';
+    cnt.set(by, (cnt.get(by) || 0) + 1);
+  }
+  return [...cnt.entries()].sort((a, b) => b[1] - a[1]).map(([by, n]) => ({ by, n }));
+}
 export const writeRates = (list) => safeSet(RATES_KEY, list);
 
 export function addRate(r) {
@@ -55,6 +74,44 @@ export function summarizeRates(list, { sgg, dong } = {}) {
   if (!hit.length) return null;
   const avg = hit.reduce((a, r) => a + Number(r.price), 0) / hit.length;
   return { n: hit.length, avg: Math.round(avg / 1000) * 1000 };
+}
+
+// ── 링크 공유 (기록 → URL 해시, 서버 불필요) ────────────────
+const b64url = (bytes) => {
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+const unb64url = (str) => {
+  const s = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+};
+
+async function pipe(bytes, TransformCls, type) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new TransformCls(type));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** 기록 배열 → 해시 문자열 ('1'=deflate 압축, '0'=무압축 폴백) */
+export async function encodeShare(records) {
+  const raw = new TextEncoder().encode(JSON.stringify(records));
+  if (typeof CompressionStream !== 'undefined') {
+    return `1${b64url(await pipe(raw, CompressionStream, 'deflate-raw'))}`;
+  }
+  return `0${b64url(raw)}`;
+}
+
+/** 해시 문자열 → 기록 배열 (형식 오류면 null) */
+export async function decodeShare(str) {
+  try {
+    const mode = str[0];
+    const bytes = unb64url(str.slice(1));
+    const raw = mode === '1' ? await pipe(bytes, DecompressionStream, 'deflate-raw') : bytes;
+    const list = JSON.parse(new TextDecoder().decode(raw));
+    return Array.isArray(list) ? list.filter((r) => r && r.id && r.name) : null;
+  } catch {
+    return null;
+  }
 }
 
 // ── 지역 참고 시세 (야놀자리서치 등에서 수동 입력) ──────────

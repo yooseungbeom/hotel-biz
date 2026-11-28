@@ -46,6 +46,22 @@ document.getElementById('btn-to-calc').addEventListener('click', () => {
 initCalc();
 initAnalysis();
 
+// 공유 링크로 들어온 경우: 요금 기록 가져오기
+if (location.hash.startsWith('#share=')) {
+  const payload = location.hash.slice('#share='.length);
+  history.replaceState(null, '', location.pathname + location.search);
+  import('./rates.mjs').then(async ({ decodeShare, readRates, mergeRates }) => {
+    const incoming = await decodeShare(payload);
+    if (!incoming?.length) { alert('공유 링크를 읽을 수 없습니다.'); return; }
+    if (!confirm(`공유받은 요금 기록 ${incoming.length}건을 이 기기에 가져올까요?`)) return;
+    const before = readRates().length;
+    const after = mergeRates(incoming).length;
+    refreshCalcExtras();
+    alert(`${incoming.length}건 중 ${after - before}건을 새로 가져왔습니다. (중복 ${incoming.length - (after - before)}건 제외)`);
+    show('calc');
+  });
+}
+
 // ── PWA ────────────────────────────────────────────────────
 // 로컬 개발에서는 SW를 끄고(캐시가 수정사항을 가림), 배포 환경에서만 등록
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

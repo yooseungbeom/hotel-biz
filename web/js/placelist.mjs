@@ -2,7 +2,7 @@
 // 흐름: 지역 분석(동 선택) 업종 막대 클릭 → 목록 → 숙소 클릭 → 딥링크·요금 기록
 import { loadMapSido } from './data.mjs';
 import { catLabel } from './format.mjs';
-import { deepLinks, readRates, addRate, deleteRate, ratesForPlace } from './rates.mjs';
+import { deepLinks, readRates, addRate, deleteRate, ratesForPlace, getAuthor, setAuthor } from './rates.mjs';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -77,6 +77,7 @@ export function openPlaceDetail(p, fromList = false) {
       <label>룸타입<input type="text" id="rf-room" placeholder="스탠다드" /></label>
       <label>1박 요금(원)<input type="number" id="rf-price" step="1000" min="0" placeholder="80000" /></label>
       <label class="chk"><input type="checkbox" id="rf-soldout" />마감(만실)</label>
+      <label>기록자<input type="text" id="rf-by" value="${esc(getAuthor())}" placeholder="이름 (예: 승범)" /></label>
       <label class="wide">메모<input type="text" id="rf-memo" placeholder="주말가, 조식 포함 등" /></label>
       <button type="submit" class="btn">기록 저장</button>
       <span id="rf-saved" class="sub" hidden>저장됨 ✓</span>
@@ -89,7 +90,7 @@ export function openPlaceDetail(p, fromList = false) {
       ? '<h4 class="sub" style="margin:14px 0 4px">이 숙소의 기록</h4>' +
         recs
           .map(
-            (r) => `<div class="rate-row"><span>${r.date}${r.room ? ` · ${esc(r.room)}` : ''}</span>
+            (r) => `<div class="rate-row"><span>${r.date}${r.room ? ` · ${esc(r.room)}` : ''}${r.by ? ` <span class="sub">${esc(r.by)}</span>` : ''}</span>
              <b>${r.soldout ? '마감' : `${Number(r.price).toLocaleString('ko-KR')}원`}</b>
              ${r.memo ? `<span class="sub">${esc(r.memo)}</span>` : ''}
              <button type="button" class="chip" data-del="${r.id}">삭제</button></div>`,
@@ -106,10 +107,13 @@ export function openPlaceDetail(p, fromList = false) {
     const soldout = $('rf-soldout').checked;
     const price = Number($('rf-price').value) || 0;
     if (!soldout && price <= 0) { $('rf-price').focus(); return; }
+    const by = $('rf-by').value.trim() || null;
+    if (by) setAuthor(by);
     addRate({
       name: p.name, sgg: p.sgg || null, dong: p.dong || null,
       date: $('rf-date').value, room: $('rf-room').value.trim() || null,
       price: soldout ? price || null : price, soldout, memo: $('rf-memo').value.trim() || null,
+      by,
     });
     $('rf-saved').hidden = false;
     setTimeout(() => { $('rf-saved').hidden = true; }, 1600);

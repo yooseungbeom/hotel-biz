@@ -1,6 +1,6 @@
 import { profit, sensitivity } from './profit-model.mjs';
 import { fmtPct, fmtEokManwon } from './format.mjs';
-import { readRates, deleteRate, mergeRates, summarizeRates, refFor, saveRef, readRefs } from './rates.mjs';
+import { readRates, deleteRate, mergeRates, summarizeRates, refFor, saveRef, readRefs, encodeShare, authorsOf } from './rates.mjs';
 
 const $ = (id) => document.getElementById(id);
 const inputs = ['rooms', 'adr', 'occ', 'fee', 'rent', 'labor', 'fixed', 'var', 'deposit', 'capex'];
@@ -142,23 +142,45 @@ function renderScenarios() {
 // ── 요금 조사 기록 목록 ─────────────────────────────────────
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+let ratesAuthor = '전체'; // 작성자 필터 (개별/합쳐 보기)
+
 function renderRates() {
-  const list = readRates().sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.ts || '').localeCompare(a.ts || ''));
+  const all = readRates().sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.ts || '').localeCompare(a.ts || ''));
   const card = $('rates-card');
-  card.hidden = list.length === 0;
-  if (!list.length) return;
-  $('rates-summary').textContent = `· ${list.length}건 (지도·지역 분석의 숙소에서 기록)`;
-  $('rates-list').innerHTML = list
-    .slice(0, 50)
-    .map(
-      (r) => `<div class="rate-row">
+  card.hidden = all.length === 0;
+  if (!all.length) return;
+  const authors = authorsOf(all);
+  if (ratesAuthor !== '전체' && !authors.some((a) => a.by === ratesAuthor)) ratesAuthor = '전체';
+  const list = ratesAuthor === '전체' ? all : all.filter((r) => (r.by || '미지정') === ratesAuthor);
+  $('rates-summary').textContent = `· ${all.length}건 · 기록자 ${authors.length}명`;
+  const chips =
+    authors.length > 1
+      ? `<div class="chips" style="margin:0 0 8px">` +
+        ['전체', ...authors.map((a) => a.by)]
+          .map((by) => {
+            const n = by === '전체' ? all.length : authors.find((a) => a.by === by).n;
+            return `<button type="button" class="chip" data-author="${esc(by)}" aria-pressed="${ratesAuthor === by}">${esc(by)} ${n}</button>`;
+          })
+          .join('') +
+        `</div>`
+      : '';
+  $('rates-list').innerHTML =
+    chips +
+    list
+      .slice(0, 50)
+      .map(
+        (r) => `<div class="rate-row">
         <span>${r.date} · ${esc(r.name)}${r.room ? ` · ${esc(r.room)}` : ''}${r.dong ? ` <span class="sub">${esc(r.sgg || '')} ${esc(r.dong)}</span>` : ''}</span>
         <b>${r.soldout ? '마감' : `${Number(r.price).toLocaleString('ko-KR')}원`}</b>
+        <span class="sub">${esc(r.by || '미지정')}</span>
         ${r.memo ? `<span class="sub">${esc(r.memo)}</span>` : ''}
         <button type="button" class="chip" data-del="${r.id}">삭제</button>
       </div>`,
-    )
-    .join('');
+      )
+      .join('');
+  $('rates-list').querySelectorAll('[data-author]').forEach((b) =>
+    b.addEventListener('click', () => { ratesAuthor = b.dataset.author; renderRates(); }),
+  );
   $('rates-list').querySelectorAll('[data-del]').forEach((b) =>
     b.addEventListener('click', () => { deleteRate(b.dataset.del); renderRates(); }),
   );
@@ -189,6 +211,25 @@ export function initCalc() {
     if (adr > 0) $('c-adr').value = adr;
     if (occ > 0) $('c-occ').value = occ;
     render();
+  });
+  $('btn-share-rates').addEventListener('click', async () => {
+    const list = readRates();
+    if (!list.length) return;
+    const url = `${location.origin}${location.pathname}#share=${await encodeShare(list)}`;
+    if (url.length > 15000) {
+      alert('기록이 많아 링크가 너무 깁니다. 파일로 내보내기를 사용해주세요.');
+      return;
+    }
+    const title = `숙박업 요금 기록 ${list.length}건`;
+    if (navigator.share) {
+      try { await navigator.share({ title, url }); return; } catch { /* 취소 시 복사로 폴백 */ }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      alert('공유 링크를 복사했습니다. 카톡 등에 붙여넣어 보내세요.');
+    } catch {
+      prompt('이 링크를 복사해 보내세요:', url);
+    }
   });
   loadRefInputs();
   renderRates();

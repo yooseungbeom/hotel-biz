@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deepLinks, summarizeRates, ratesForPlace } from '../web/js/rates.mjs';
+import { deepLinks, summarizeRates, ratesForPlace, encodeShare, decodeShare } from '../web/js/rates.mjs';
 
 test('deepLinks: 3개 사이트, 이름+지역 인코딩', () => {
   const links = deepLinks('호텔 한강', '마포구');
@@ -23,6 +23,22 @@ test('summarizeRates: 마감 제외, 동 단위 평균(천원 반올림)', () =>
   const all = summarizeRates(sample, { sgg: '마포구' });
   assert.equal(all.n, 3);
   assert.equal(summarizeRates(sample, { sgg: '강남구' }), null);
+});
+
+test('encodeShare/decodeShare: 압축 왕복, URL 안전 문자', async () => {
+  const recs = [
+    { id: 'a1', name: '한강 호텔', sgg: '마포구', dong: '서교동', date: '2026-11-28', price: 85000, soldout: false, memo: '주말가 ✓' },
+    { id: 'b2', name: 'B모텔', sgg: '마포구', dong: null, date: '2026-11-27', price: null, soldout: true },
+  ];
+  const s = await encodeShare(recs);
+  assert.match(s, /^[01][A-Za-z0-9_-]+$/); // 해시·URL에 안전
+  const back = await decodeShare(s);
+  assert.deepEqual(back, recs);
+});
+
+test('decodeShare: 깨진 입력은 null', async () => {
+  assert.equal(await decodeShare('1!!!깨진값'), null);
+  assert.equal(await decodeShare('0'), null);
 });
 
 test('ratesForPlace: 숙소별 최신순', () => {
