@@ -205,7 +205,7 @@ function renderSignals(agg, cats) {
     outRatio: dem?.outRatio ?? null,
   });
   box.innerHTML =
-    `<div class="signal-head"><span class="signal-lamp ${res.overall || ''}"></span><span class="verdict">${res.label}</span>` +
+    `<div class="signal-head ${res.overall || ''}"><span class="signal-lamp ${res.overall || ''}"></span><span class="verdict">${res.label}</span>` +
     (dem && vf ? `<span class="hint">수요: ${vf.scope} 기준</span>` : '') +
     `</div><div class="signal-rows">` +
     res.signals
@@ -253,9 +253,9 @@ function renderVisitors() {
   const yoyTxt = dem.yoy == null ? '–' : `${dem.yoy >= 0 ? '+' : ''}${(dem.yoy * 100).toFixed(1)}%`;
   const yoyCls = dem.yoy == null ? '' : dem.yoy > 0.03 ? 'signal-good' : dem.yoy < -0.05 ? 'signal-bad' : '';
   tiles.innerHTML = [
-    `<div class="tile"><div class="label">최근 12개월 방문자</div><div class="value">${fmtPeople(dem.last12)}<span class="unit">명</span></div><div class="sub">현지인+외지인+외국인</div></div>`,
-    `<div class="tile ${yoyCls}"><div class="label">전년 대비</div><div class="value">${yoyTxt}</div><div class="sub">직전 12개월과 비교</div></div>`,
-    `<div class="tile"><div class="label">외지인·외국인 비중</div><div class="value">${dem.outRatio == null ? '–' : fmtPct(dem.outRatio)}</div><div class="sub">숙박 수요의 원천</div></div>`,
+    `<div class="tile"><div class="label">👥 최근 12개월 방문자</div><div class="value">${fmtPeople(dem.last12)}<span class="unit">명</span></div><div class="sub">현지인+외지인+외국인</div></div>`,
+    `<div class="tile ${yoyCls}"><div class="label">📊 전년 대비</div><div class="value">${yoyTxt}</div><div class="sub">직전 12개월과 비교</div></div>`,
+    `<div class="tile"><div class="label">🧳 외지인·외국인 비중</div><div class="value">${dem.outRatio == null ? '–' : fmtPct(dem.outRatio)}</div><div class="sub">숙박 수요의 원천</div></div>`,
   ].join('');
 }
 
@@ -272,18 +272,18 @@ function renderTiles(agg, cats) {
   const avgRooms = roomsN > 0 ? roomsSum / roomsN : null;
 
   const tiles = [
-    { label: '영업 중 숙소', value: fmtInt(open), sub: `폐업 누적 ${fmtInt(closedAll)}곳` },
+    { label: '🏨 영업 중 숙소', value: fmtInt(open), sub: `폐업 누적 ${fmtInt(closedAll)}곳` },
     {
-      label: '최근 5년 폐업률', value: fmtPct(closureRate),
+      label: '📉 최근 5년 폐업률', value: fmtPct(closureRate),
       sub: `5년간 ${fmtInt(closed5)}곳 폐업`,
       cls: closureRate == null ? '' : closureRate > 0.25 ? 'signal-bad' : closureRate < 0.12 ? 'signal-good' : '',
     },
     {
-      label: '개업 후 5년 생존율', value: fmtPct(survival),
+      label: '💪 개업 후 5년 생존율', value: fmtPct(survival),
       sub: `코호트 ${fmtInt(sn)}곳 기준`,
       cls: survival == null ? '' : survival > 0.75 ? 'signal-good' : survival < 0.55 ? 'signal-bad' : '',
     },
-    { label: '평균 객실 수', value: avgRooms == null ? '–' : avgRooms.toFixed(1), sub: `객실 수 기재 ${fmtInt(roomsN)}곳` },
+    { label: '🛏️ 평균 객실 수', value: avgRooms == null ? '–' : avgRooms.toFixed(1), sub: `객실 수 기재 ${fmtInt(roomsN)}곳` },
   ];
   box.innerHTML = tiles
     .map((t) => `<div class="tile ${t.cls || ''}"><div class="label">${t.label}</div><div class="value">${t.value}</div><div class="sub">${t.sub}</div></div>`)

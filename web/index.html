@@ -20,9 +20,9 @@
   </header>
 
   <nav class="tabs" role="tablist">
-    <button role="tab" aria-selected="true" data-view="analysis">지역 분석</button>
-    <button role="tab" aria-selected="false" data-view="map">지도</button>
-    <button role="tab" aria-selected="false" data-view="calc">수익 계산기</button>
+    <button role="tab" aria-selected="true" data-view="analysis">📊 지역 분석</button>
+    <button role="tab" aria-selected="false" data-view="map">🗺️ 지도</button>
+    <button role="tab" aria-selected="false" data-view="calc">🧮 수익 계산기</button>
   </nav>
 
   <main>
@@ -33,20 +33,21 @@
     <!-- ① 지역 분석 -->
     <section class="view" id="view-analysis">
       <div class="card">
-        <h2>지역 선택</h2>
+        <h2>📍 지역 선택</h2>
         <div class="selects">
-          <select id="sel-sido" aria-label="시도 선택"></select>
-          <select id="sel-sgg" aria-label="시군구 선택"></select>
-          <select id="sel-dong" aria-label="동·읍·면 선택" disabled><option>전체</option></select>
+          <label class="sel"><span>시·도</span><select id="sel-sido" aria-label="시도 선택"></select></label>
+          <label class="sel"><span>시·군·구</span><select id="sel-sgg" aria-label="시군구 선택"></select></label>
+          <label class="sel"><span>동·읍·면</span><select id="sel-dong" aria-label="동·읍·면 선택" disabled><option>전체</option></select></label>
         </div>
+        <p class="sel-note">💡 <b>동·읍·면까지 선택하면</b> 업종 막대에서 숙소 목록이 열려 숙소별 요금 확인·기록을 할 수 있어요</p>
         <div class="chips" id="cat-chips" role="group" aria-label="업종 필터"></div>
       </div>
 
       <div class="card" id="card-signal">
-        <h2>상권 신호등 <span class="hint">· "이 지역에서 될까" 종합 판정</span></h2>
+        <h2>🚦 상권 신호등 <span class="hint">· "이 지역에서 될까" 종합 판정</span></h2>
         <div id="signal-box"></div>
         <details class="note" style="margin-top:10px">
-          <summary style="cursor:pointer">판정 기준 보기</summary>
+          <summary class="toggle">📏 판정 기준 보기</summary>
           <div style="margin-top:6px; line-height:1.7">
             · 최근 5년 폐업률: 12% 미만 좋음 / 25% 초과 위험<br>
             · 개업 후 5년 생존율: 75% 초과 좋음 / 55% 미만 위험 (표본 20곳 미만이면 판정 보류)<br>
@@ -61,23 +62,23 @@
       <div class="tiles" id="stat-tiles"></div>
 
       <div class="card">
-        <h2>연도별 신규 인허가 vs 폐업 <span class="hint">· 최근 15년</span></h2>
+        <h2>📈 연도별 신규 인허가 vs 폐업 <span class="hint">· 최근 15년</span></h2>
         <div id="chart-yearly" class="chart-wrap"></div>
       </div>
 
       <div class="card">
-        <h2>영업 중 업종 구성</h2>
+        <h2>🏨 영업 중 업종 구성</h2>
         <div id="cats-tap-hint" hidden></div>
         <div id="chart-cats" class="chart-wrap"></div>
       </div>
 
       <div class="card" id="card-dong">
-        <h2>숙소가 많은 동·읍·면 <span class="hint">· 영업 중 기준</span></h2>
+        <h2>🏘️ 숙소가 많은 동·읍·면 <span class="hint">· 영업 중 기준</span></h2>
         <div id="chart-dong" class="chart-wrap"></div>
       </div>
 
       <div class="card">
-        <h2>방문자 수요 <span class="hint" id="visitors-hint"></span></h2>
+        <h2>👥 방문자 수요 <span class="hint" id="visitors-hint"></span></h2>
         <div id="chart-visitors" class="chart-wrap"></div>
         <div class="tiles" id="visitor-tiles" style="margin-top:10px"></div>
       </div>
@@ -113,7 +114,7 @@
     <!-- ③ 수익 계산기 -->
     <section class="view" id="view-calc" hidden>
       <div class="card">
-        <h2>조건 입력 <span class="hint" id="calc-region-hint"></span></h2>
+        <h2>⚙️ 조건 입력 <span class="hint" id="calc-region-hint"></span></h2>
         <div class="calc-grid">
           <label>객실 수<input type="number" id="c-rooms" value="10" min="1" /></label>
           <label>평균 1박 요금(원)<input type="number" id="c-adr" value="70000" step="5000" min="0" /></label>
@@ -127,7 +128,7 @@
           <label>시설·권리금 등(원)<input type="number" id="c-capex" value="100000000" step="10000000" min="0" /></label>
         </div>
         <details id="calc-advanced" style="margin-top:12px">
-          <summary class="note" style="cursor:pointer">상세 설정 (선택) — 직예약 비중 · 대출 · 세금</summary>
+          <summary class="toggle">⚙️ 상세 설정 — 직예약 비중 · 대출 · 세금</summary>
           <div class="calc-grid" style="margin-top:10px">
             <label>직예약 비중(%)<input type="number" id="c-direct" value="0" min="0" max="100" /></label>
             <label>세율(%) — 소득세 등<input type="number" id="c-tax" value="0" min="0" max="60" /></label>
@@ -143,17 +144,17 @@
       <div class="tiles" id="calc-tiles"></div>
 
       <div class="card">
-        <h2>월간 손익</h2>
+        <h2>💰 월간 손익</h2>
         <div class="result-rows" id="calc-rows"></div>
       </div>
 
       <div class="card">
-        <h2>민감도 <span class="hint">· 월 순이익(만원) — 가동률 × 요금</span></h2>
+        <h2>🎛️ 민감도 <span class="hint">· 월 순이익(만원) — 가동률 × 요금</span></h2>
         <div style="overflow-x:auto"><table class="sens" id="sens-table"></table></div>
       </div>
 
       <div class="card">
-        <h2>지역 참고 시세 <span class="hint" id="ref-label"></span></h2>
+        <h2>📝 지역 참고 시세 <span class="hint" id="ref-label"></span></h2>
         <p class="note" style="margin:0 0 8px">야놀자리서치 데이터랩 등에서 본 지역 평균을 적어두면 계산 기본값 힌트로 씁니다.</p>
         <div class="ref-grid">
           <label>평균 1박 요금(원)<input type="number" id="ref-adr" step="5000" min="0" placeholder="85000" /></label>
@@ -167,7 +168,7 @@
       </div>
 
       <div class="card" id="rates-card" hidden>
-        <h2>요금 조사 기록 <span class="hint" id="rates-summary"></span></h2>
+        <h2>🧾 요금 조사 기록 <span class="hint" id="rates-summary"></span></h2>
         <div id="rates-list"></div>
         <div id="rates-actions">
           <div class="btn-row" style="margin-top:10px">
@@ -183,7 +184,7 @@
         <label class="btn ghost" style="cursor:pointer">가져오기<input type="file" id="file-import" accept=".json" hidden /></label>
       </div>
       <div class="card" id="scenario-card" hidden>
-        <h2>저장된 시나리오</h2>
+        <h2>💾 저장된 시나리오</h2>
         <div id="scenario-list"></div>
       </div>
       <p class="note" style="margin-top:12px">

@@ -35,22 +35,22 @@ function render() {
   const hasLoan = p.loan > 0;
   $('calc-tiles').innerHTML = [
     {
-      label: hasTax ? '월 순이익 (세후)' : '월 순이익', value: fmtEokManwon(r.netAfterTax),
+      label: hasTax ? '💵 월 순이익 (세후)' : '💵 월 순이익', value: fmtEokManwon(r.netAfterTax),
       cls: r.netAfterTax >= 0 ? 'signal-good' : 'signal-bad',
       sub: `매출 ${fmtEokManwon(r.grossRevenue)}`,
     },
     {
-      label: hasLoan ? '연 수익률 (자기자본 대비)' : '연 수익률 (총투자 대비)', value: fmtPct(r.annualReturn),
+      label: hasLoan ? '📈 연 수익률 (자기자본 대비)' : '📈 연 수익률 (총투자 대비)', value: fmtPct(r.annualReturn),
       cls: r.annualReturn == null ? '' : r.annualReturn >= 0.1 ? 'signal-good' : r.annualReturn < 0 ? 'signal-bad' : '',
       sub: hasLoan ? `자기자본 ${fmtEokManwon(r.equity)}` : `총투자 ${fmtEokManwon(r.totalInvest)}`,
     },
     {
-      label: '손익분기 가동률', value: r.bepOcc == null ? '–' : fmtPct(r.bepOcc, 0),
+      label: '⚖️ 손익분기 가동률', value: r.bepOcc == null ? '–' : fmtPct(r.bepOcc, 0),
       cls: r.bepOcc != null && r.bepOcc < p.occ ? 'signal-good' : 'signal-bad',
       sub: `현재 가정 ${fmtPct(p.occ, 0)}`,
     },
     {
-      label: '투자 회수 기간', value: r.paybackMonths == null ? '–' : `${(r.paybackMonths / 12).toFixed(1)}<span class="unit">년</span>`,
+      label: '⏳ 투자 회수 기간', value: r.paybackMonths == null ? '–' : `${(r.paybackMonths / 12).toFixed(1)}<span class="unit">년</span>`,
       sub: '시설·권리금 기준',
     },
   ]
