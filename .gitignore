@@ -6,3 +6,4 @@ data/probe/
 data/listings.json
 web/data/
 web/icons/*.png
+.superpowers/
