@@ -1,5 +1,5 @@
 import { profit, sensitivity, paybackSummary } from './profit-model.mjs';
-import { fmtPct, fmtEokManwon } from './format.mjs';
+import { fmtPct, fmtEokManwon, fmtWon } from './format.mjs';
 import { readRates, deleteRate, mergeRates, summarizeRates, refFor, saveRef, readRefs, encodeShare, authorsOf } from './rates.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -40,7 +40,7 @@ function render() {
   $('calc-hero').innerHTML =
     `<div class="hero-num ${sign(r.netAfterTax)}">${r.netAfterTax < 0 ? '-' : ''}${fmtEokManwon(Math.abs(r.netAfterTax))}` +
     `<span class="unit"> 월 순이익${hasTax ? ' (세후)' : ''}</span></div>` +
-    `<div class="hero-sub">연 수익률 ${r.annualReturn == null ? '–' : fmtPct(r.annualReturn)} · ` +
+    `<div class="hero-sub">연 수익률 <b class="${r.annualReturn == null ? '' : r.annualReturn >= 0.1 ? 'pos' : r.annualReturn < 0 ? 'neg' : ''}">${r.annualReturn == null ? '–' : fmtPct(r.annualReturn)}</b> · ` +
     (hasLoan ? `자기자본 ${fmtEokManwon(r.equity)}` : `총투자 ${fmtEokManwon(r.totalInvest)}`) + ' 기준</div>';
 
   // KPI 카드 그리드 (금액: 음수는 '-' 접두 + neg)
@@ -51,9 +51,9 @@ function render() {
   $('calc-kpis').innerHTML =
     `<div class="klabel">입력 조건</div><div class="kpis">` +
     kpi('객실', `${p.rooms}실`) +
-    kpi('평균 1박 요금', fmtEokManwon(p.adr)) +
+    kpi('평균 1박 요금', fmtWon(p.adr)) +
     kpi('가동률', fmtPct(p.occ, 0)) +
-    (p.dayUseCount > 0 ? kpi('대실 (일평균)', `${fmtEokManwon(p.dayUsePrice)}×${p.dayUseCount}건`) : '') +
+    (p.dayUseCount > 0 ? kpi('대실 (일평균)', `${fmtWon(p.dayUsePrice)}×${p.dayUseCount}건`) : '') +
     money('고정비 (월세+인건비+기타)', p.rent + p.labor + p.fixed) +
     kpi('OTA 수수료', fmtPct(p.fee, 0)) +
     `</div>` +

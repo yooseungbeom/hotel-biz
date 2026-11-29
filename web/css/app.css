@@ -171,6 +171,8 @@ select, input[type='number'], input[type='text'] {
 #calc-hero .hero-num.neg { color: var(--bad-text); }
 #calc-hero .hero-num .unit { font-size: 14px; font-weight: 600; color: var(--text-2); letter-spacing: 0; }
 #calc-hero .hero-sub { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+#calc-hero .hero-sub b.pos { color: var(--good-text); }
+#calc-hero .hero-sub b.neg { color: var(--bad-text); }
 .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 @media (max-width: 360px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
 .kpi { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--surface-1); min-width: 0; }

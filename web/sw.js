@@ -77,7 +77,7 @@ self.addEventListener('fetch', (e) => {
       (hit) =>
         hit ||
         fetch(e.request).then((res) => {
-          if (res.ok && (url.origin === location.origin || url.hostname === 'unpkg.com')) {
+          if (res.ok && (url.origin === location.origin || url.hostname === 'unpkg.com' || url.hostname === 'cdn.jsdelivr.net')) {
             const copy = res.clone();
             caches.open(SHELL_CACHE).then((c) => c.put(e.request, copy));
           }
