@@ -64,6 +64,15 @@ export function loadSaturation() {
   return saturationPromise;
 }
 
+/** 방한 외래관광객 월별(전국, 출입국관광통계) — 없으면 null */
+let inboundPromise = null;
+export function loadInbound() {
+  inboundPromise ??= fetch('data/inbound.json')
+    .then((x) => (x.ok ? x.json() : null))
+    .catch(() => null);
+  return inboundPromise;
+}
+
 /** 동 단위 집계: 시군구별 파일을 필요할 때만 로드 */
 const dongCache = new Map();
 export function loadDong(sido, sgg) {

@@ -1,4 +1,4 @@
-import { loadCore, loadDong, loadVisitors, loadSaturation, getAgg, sumBy } from './data.mjs';
+import { loadCore, loadDong, loadVisitors, loadSaturation, loadInbound, getAgg, sumBy } from './data.mjs';
 import { groupedBars, hBars, lineChart } from './charts.mjs';
 import { fmtInt, fmtPct, CATS, catLabel } from './format.mjs';
 import { judge } from './signals.mjs';
@@ -28,6 +28,7 @@ export async function initAnalysis() {
   loadSaturation().then((s) => {
     if (s) { satData = s; render(); }
   });
+  loadInbound().then((d) => renderInbound(d));
   const updated = document.getElementById('data-updated');
   if (meta?.generated) updated.textContent = `${meta.generated.slice(0, 10)} 기준`;
 
@@ -245,6 +246,34 @@ function renderSignals(agg, cats) {
 
 const fmtPeople = (v) =>
   v >= 1e8 ? `${(v / 1e8).toFixed(1)}억` : v >= 1e4 ? `${Math.round(v / 1e4).toLocaleString('ko-KR')}만` : Math.round(v).toLocaleString('ko-KR');
+
+/** 방한 외래관광객(전국, 출입국관광통계) — 지역 선택과 무관한 공통 참고 카드 */
+function renderInbound(d) {
+  const card = document.getElementById('card-inbound');
+  if (!d || !Array.isArray(d.total) || !d.total.some((v) => v != null)) { card.hidden = true; return; }
+  card.hidden = false;
+  let idx = d.total.length - 1;
+  while (idx > 0 && d.total[idx] == null) idx--;
+  let sum12 = 0, n12 = 0;
+  for (let i = Math.max(0, idx - 11); i <= idx; i++) if (d.total[i] != null) { sum12 += d.total[i]; n12++; }
+  document.getElementById('inbound-tiles').innerHTML = [
+    { label: `🌏 최근월 (${d.months[idx]})`, value: fmtPeople(d.total[idx]), sub: '방한 외래관광객' },
+    {
+      label: '📈 전년 동월 대비',
+      value: d.yoy == null ? '–' : `${d.yoy >= 0 ? '+' : ''}${(d.yoy * 100).toFixed(1)}%`,
+      cls: d.yoy == null ? '' : d.yoy > 0.03 ? 'signal-good' : d.yoy < -0.05 ? 'signal-bad' : '',
+      sub: '전국 추세',
+    },
+    { label: '🧮 최근 12개월 합', value: fmtPeople(sum12), sub: `${n12}개월 자료` },
+  ]
+    .map((t) => `<div class="tile ${t.cls || ''}"><div class="label">${t.label}</div><div class="value">${t.value}</div><div class="sub">${t.sub || ''}</div></div>`)
+    .join('');
+  lineChart(document.getElementById('chart-inbound'), {
+    labels: d.months,
+    series: [{ name: '방한 외래관광객', color: 'var(--accent)', values: d.total.map((v) => v ?? 0) }],
+    formatY: fmtPeople,
+  });
+}
 
 function renderVisitors() {
   const hint = document.getElementById('visitors-hint');
