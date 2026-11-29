@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { profit, DAYS_PER_MONTH } from '../web/js/profit-model.mjs';
+import { profit, paybackSummary, DAYS_PER_MONTH } from '../web/js/profit-model.mjs';
 
 const base = {
   rooms: 10, adr: 100000, occ: 0.6, fee: 0.2,
@@ -78,4 +78,17 @@ test('대실 손익분기 검산: 그 가동률에서 순익 0, 대실이 고정
   const huge = profit({ ...base, dayUsePrice: 100000, dayUseCount: 100 });
   assert.equal(huge.bepOcc, 0);
   assert.equal(huge.bepAdr, 10000 / 0.8); // varCost/(1-수수료)
+});
+
+test('paybackSummary: 정상/회수불가/투자없음', () => {
+  const r = profit(base);
+  const s = paybackSummary(r, base);
+  assert.equal(s.state, 'ok');
+  assert.ok(Math.abs(s.years - r.paybackMonths / 12) < 1e-9);
+  assert.equal(s.cum5y, r.netAfterTax * 60);
+  assert.equal(s.capex, base.capex);
+  const loss = { ...base, adr: 1000 };
+  assert.equal(paybackSummary(profit(loss), loss).state, 'never');
+  const noInv = { ...base, capex: 0 };
+  assert.equal(paybackSummary(profit(noInv), noInv).state, 'no-invest');
 });

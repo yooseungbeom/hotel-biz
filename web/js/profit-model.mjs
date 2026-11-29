@@ -52,6 +52,17 @@ export function profit(p) {
   };
 }
 
+/**
+ * 투자금(시설·권리금) 회수 요약 — 그래프·표시용
+ * @returns {state:'ok'|'never'|'no-invest', years?, cum5y?, capex}
+ */
+export function paybackSummary(r, p) {
+  const capex = p.capex || 0;
+  if (capex <= 0) return { state: 'no-invest', capex };
+  if (r.netAfterTax <= 0) return { state: 'never', capex };
+  return { state: 'ok', years: r.paybackMonths / 12, cum5y: r.netAfterTax * 60, capex };
+}
+
 /** 민감도 그리드: 가동률(행) × ADR(열) → 월 순익 */
 export function sensitivity(p, occSteps, adrSteps) {
   return occSteps.map((occ) =>
