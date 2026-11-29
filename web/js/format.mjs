@@ -1,6 +1,10 @@
 export const fmtInt = (n) => (n == null || !Number.isFinite(n) ? '–' : Math.round(n).toLocaleString('ko-KR'));
 export const fmtPct = (x, digits = 1) => (x == null || !Number.isFinite(x) ? '–' : `${(x * 100).toFixed(digits)}%`);
 export const fmtWon = (won) => (won == null || !Number.isFinite(won) ? '–' : `${Math.round(won).toLocaleString('ko-KR')}원`);
+export const ymKo = (ym) => {
+  const m = typeof ym === 'string' && ym.match(/^(\d{4})-?(\d{2})$/);
+  return m ? `${m[1]}년 ${Number(m[2])}월` : '–';
+};
 export const fmtManwon = (won) => (won == null || !Number.isFinite(won) ? '–' : `${Math.round(won / 10000).toLocaleString('ko-KR')}만원`);
 export const fmtEokManwon = (won) => {
   if (won == null || !Number.isFinite(won)) return '–';

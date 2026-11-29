@@ -58,6 +58,7 @@
             · 외지인·외국인 비중: 50% 초과 좋음 / 25% 미만 위험<br>
             · 외국인 방문 비중: 2% 초과 좋음(전국 상위 10%권) / 0.4% 미만 드묾 — 트립닷컴 등 글로벌 OTA 수요의 근거<br>
             · 포화도(객실당 숙박 수요): 월평균 외지인·외국인 방문자(숙박 비중 보정)를 영업 객실 수로 나눠 전국 시군구와 비교 — 상위 30% 좋음 / 하위 30% 공급 과잉 주의 (시군구 선택 시 표시)<br>
+            · 방문자·외국인·포화도 지표는 통계 공표가 1~2개월 늦어 <b>오늘 기준 자료가 아닙니다</b> (각 카드에 자료 기준 월 표기)<br>
             종합은 지표들의 평균으로, 전국 분포를 참고한 휴리스틱 기준이라 참고용입니다.
           </div>
         </details>
@@ -85,20 +86,22 @@
         <h2>👥 방문자 수요 <span class="hint" id="visitors-hint"></span></h2>
         <div id="chart-visitors" class="chart-wrap"></div>
         <div class="tiles" id="visitor-tiles" style="margin-top:10px"></div>
+        <p class="chart-note" id="visitors-asof" hidden></p>
       </div>
 
       <div class="card" id="card-inbound" hidden>
         <h2>🌏 방한 외래관광객 <span class="hint">· 전국 월별 — 출입국관광통계 (지역 공통 참고)</span></h2>
         <div class="tiles" id="inbound-tiles"></div>
         <div id="chart-inbound" class="chart-wrap" style="margin-top:10px"></div>
+        <p class="chart-note" id="inbound-asof"></p>
       </div>
 
       <div class="btn-row">
         <button class="btn" id="btn-to-calc">이 지역 조건으로 수익 계산 →</button>
       </div>
       <p class="note" style="margin-top:12px">
-        출처: 행정안전부 지방행정 인허가 데이터(매일 갱신, 2일 전 기준) · 한국관광공사 관광빅데이터(KT·SKT 이동통신 기반 방문자 추계).
-        객실 수는 신고값, 신호등 판정은 휴리스틱 기준으로 참고용.
+        출처: 행정안전부 지방행정 인허가 데이터(매일 갱신, 2일 전 기준) · 한국관광공사 관광빅데이터(KT·SKT 이동통신 기반 방문자 추계, 공표 약 1개월 지연) · 한국관광공사 출입국관광통계(공표 약 1개월 지연).
+        통계 자료는 공표 지연 탓에 오늘 기준이 아니며, 각 카드에 자료 기준 월을 표기합니다. 객실 수는 신고값, 신호등 판정은 휴리스틱 기준으로 참고용.
       </p>
     </section>
 

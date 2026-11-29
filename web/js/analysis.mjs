@@ -1,6 +1,6 @@
 import { loadCore, loadDong, loadVisitors, loadSaturation, loadInbound, getAgg, sumBy } from './data.mjs';
 import { groupedBars, hBars, lineChart } from './charts.mjs';
-import { fmtInt, fmtPct, CATS, catLabel } from './format.mjs';
+import { fmtInt, fmtPct, ymKo, CATS, catLabel } from './format.mjs';
 import { judge } from './signals.mjs';
 import { openPlaceList } from './placelist.mjs';
 
@@ -273,15 +273,19 @@ function renderInbound(d) {
     series: [{ name: '방한 외래관광객', color: 'var(--accent)', values: d.total.map((v) => v ?? 0) }],
     formatY: fmtPeople,
   });
+  document.getElementById('inbound-asof').textContent =
+    `📅 자료 기준: ${ymKo(d.months[idx])}까지 — 출입국 통계는 공표가 약 1개월 늦어 오늘 기준이 아닙니다`;
 }
 
 function renderVisitors() {
   const hint = document.getElementById('visitors-hint');
   const box = document.getElementById('chart-visitors');
   const tiles = document.getElementById('visitor-tiles');
+  const asof = document.getElementById('visitors-asof');
   if (!visitorsData) {
     hint.textContent = '';
     tiles.innerHTML = '';
+    asof.hidden = true;
     box.innerHTML = '<div class="placeholder">관광공사 방문자 데이터 수집 전 — 다음 자동 수집 후 표시됩니다</div>';
     return;
   }
@@ -289,10 +293,14 @@ function renderVisitors() {
   if (!vf?.node) {
     hint.textContent = '';
     tiles.innerHTML = '';
+    asof.hidden = true;
     box.innerHTML = '<div class="placeholder">이 지역의 방문자 자료가 없습니다</div>';
     return;
   }
   hint.textContent = `· ${vf.scope} · 월 합계 (KT·SKT 이동통신 기반)`;
+  asof.hidden = false;
+  asof.textContent =
+    `📅 자료 기준: ${ymKo(visitorsData.months[visitorsData.months.length - 1])}까지 — 이동통신 통계는 공표가 약 1개월 늦어 오늘 기준이 아닙니다`;
   lineChart(box, {
     labels: visitorsData.months,
     series: [

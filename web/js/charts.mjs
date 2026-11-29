@@ -53,7 +53,7 @@ export function groupedBars(container, { categories, series, formatY = (v) => v.
   for (let i = 0; i <= 4; i++) {
     const y = M.t + (ih * i) / 4;
     svg.appendChild(el('line', { x1: M.l, x2: W - M.r, y1: y, y2: y, stroke: 'var(--grid)', 'stroke-width': 1 }));
-    const label = el('text', { x: M.l - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 10, fill: 'var(--text-2)' });
+    const label = el('text', { x: M.l - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'var(--text-2)' });
     label.textContent = formatY(Math.round(maxV * (1 - i / 4)));
     svg.appendChild(label);
   }
@@ -94,7 +94,7 @@ export function groupedBars(container, { categories, series, formatY = (v) => v.
     // x축 라벨 (혼잡하면 건너뛰며)
     const every = n > 10 ? 2 : 1;
     if (ci % every === 0) {
-      const t = el('text', { x: cx, y: H - 8, 'text-anchor': 'middle', 'font-size': 10, fill: 'var(--text-2)' });
+      const t = el('text', { x: cx, y: H - 8, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--text-2)' });
       t.textContent = String(cat).slice(2); // '26 식 축약
       svg.appendChild(t);
     }
@@ -126,7 +126,7 @@ export function lineChart(container, { labels, series, formatY = (v) => v.toLoca
   for (let i = 0; i <= 4; i++) {
     const y = M.t + (ih * i) / 4;
     svg.appendChild(el('line', { x1: M.l, x2: W - M.r, y1: y, y2: y, stroke: 'var(--grid)', 'stroke-width': 1 }));
-    const label = el('text', { x: M.l - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 10, fill: 'var(--text-2)' });
+    const label = el('text', { x: M.l - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'var(--text-2)' });
     label.textContent = formatY(Math.round(maxV * (1 - i / 4)));
     svg.appendChild(label);
   }
@@ -139,7 +139,7 @@ export function lineChart(container, { labels, series, formatY = (v) => v.toLoca
   const step = Math.max(1, Math.ceil(n / 8));
   labels.forEach((l, i) => {
     if (i % step !== 0 && i !== n - 1) return;
-    const t = el('text', { x: xAt(i), y: H - 8, 'text-anchor': 'middle', 'font-size': 10, fill: 'var(--text-2)' });
+    const t = el('text', { x: xAt(i), y: H - 8, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--text-2)' });
     t.textContent = `'${String(l).slice(2).replace('-', '.')}`;
     svg.appendChild(t);
   });
@@ -215,7 +215,7 @@ export function hBars(container, items, { formatV = (v) => v.toLocaleString('ko-
       fill: it.color || color,
     });
     svg.appendChild(path);
-    const val = el('text', { x: x0 + w + 6, y: y + rowH / 2 + 4, 'font-size': 11.5, fill: 'var(--text-2)' });
+    const val = el('text', { x: x0 + w + 6, y: y + rowH / 2 + 4, 'font-size': 12, fill: 'var(--text-2)' });
     val.textContent = formatV(it.value);
     svg.appendChild(val);
     const hit = el('rect', { x: 0, y, width: W, height: rowH, fill: 'transparent' });
