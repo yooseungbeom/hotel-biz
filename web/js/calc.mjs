@@ -35,46 +35,44 @@ function render() {
   const sign = (x) => (x >= 0 ? 'pos' : 'neg');
   const hasTax = r.tax > 0;
   const hasLoan = p.loan > 0;
-  $('calc-tiles').innerHTML = [
-    {
-      label: hasTax ? '💵 월 순이익 (세후)' : '💵 월 순이익', value: fmtEokManwon(r.netAfterTax),
-      cls: r.netAfterTax >= 0 ? 'signal-good' : 'signal-bad',
-      sub: `매출 ${fmtEokManwon(r.grossRevenue + r.dayUseRevenue)}`,
-    },
-    {
-      label: hasLoan ? '📈 연 수익률 (자기자본 대비)' : '📈 연 수익률 (총투자 대비)', value: fmtPct(r.annualReturn),
-      cls: r.annualReturn == null ? '' : r.annualReturn >= 0.1 ? 'signal-good' : r.annualReturn < 0 ? 'signal-bad' : '',
-      sub: hasLoan ? `자기자본 ${fmtEokManwon(r.equity)}` : `총투자 ${fmtEokManwon(r.totalInvest)}`,
-    },
-    {
-      label: '⚖️ 손익분기 가동률', value: r.bepOcc == null ? '–' : fmtPct(r.bepOcc, 0),
-      cls: r.bepOcc != null && r.bepOcc < p.occ ? 'signal-good' : 'signal-bad',
-      sub: `현재 가정 ${fmtPct(p.occ, 0)}`,
-    },
-    {
-      label: '⏳ 투자 회수 기간', value: r.paybackMonths == null ? '–' : `${(r.paybackMonths / 12).toFixed(1)}<span class="unit">년</span>`,
-      sub: '시설·권리금 기준',
-    },
-  ]
-    .map((t) => `<div class="tile ${t.cls || ''}"><div class="label">${t.label}</div><div class="value">${t.value}</div><div class="sub">${t.sub || ''}</div></div>`)
-    .join('');
 
-  $('calc-rows').innerHTML = [
-    ['객실 매출 (숙박)', r.grossRevenue, ''],
-    ...(r.dayUseRevenue > 0 ? [['대실 매출', r.dayUseRevenue, '']] : []),
-    ['OTA 수수료', -r.feeCost, ''],
-    ['변동비 (청소·소모품 등)', -r.variableCost, ''],
-    ['고정비 (월세+인건비+기타)', -r.fixedCost, ''],
-    ...(r.interest > 0 ? [['대출이자 (월)', -r.interest, '']] : []),
-    ['월 순이익' + (hasTax ? ' (세전)' : ''), r.netMonthly, 'b'],
-    ...(hasTax ? [['세금 (추정)', -r.tax, ''], ['세후 순이익', r.netAfterTax, 'b']] : []),
-    ['손익분기 1박 요금', r.bepAdr, 'info'],
-  ]
-    .map(([label, v, k]) => {
-      if (k === 'info') return `<div class="row"><span>${label}</span><b>${v == null ? '–' : fmtEokManwon(v)}</b></div>`;
-      return `<div class="row"><span>${label}</span><b class="${k === 'b' ? sign(v) : ''}">${v < 0 ? '-' : ''}${fmtEokManwon(Math.abs(v))}</b></div>`;
-    })
-    .join('');
+  // 히어로: 월 순이익 + 수익률·투자 기준
+  $('calc-hero').innerHTML =
+    `<div class="hero-num ${sign(r.netAfterTax)}">${r.netAfterTax < 0 ? '-' : ''}${fmtEokManwon(Math.abs(r.netAfterTax))}` +
+    `<span class="unit"> 월 순이익${hasTax ? ' (세후)' : ''}</span></div>` +
+    `<div class="hero-sub">연 수익률 ${r.annualReturn == null ? '–' : fmtPct(r.annualReturn)} · ` +
+    (hasLoan ? `자기자본 ${fmtEokManwon(r.equity)}` : `총투자 ${fmtEokManwon(r.totalInvest)}`) + ' 기준</div>';
+
+  // KPI 카드 그리드 (금액: 음수는 '-' 접두 + neg)
+  const kpi = (l, v, cls = '') => `<div class="kpi"><div class="l">${l}</div><div class="v ${cls}">${v}</div></div>`;
+  const money = (l, v, cls = '') => kpi(l, `${v < 0 ? '-' : ''}${fmtEokManwon(Math.abs(v))}`, cls);
+  const gapOcc = r.bepOcc == null ? null : (p.occ - r.bepOcc) * 100;
+
+  $('calc-kpis').innerHTML =
+    `<div class="klabel">입력 조건</div><div class="kpis">` +
+    kpi('객실', `${p.rooms}실`) +
+    kpi('평균 1박 요금', fmtEokManwon(p.adr)) +
+    kpi('가동률', fmtPct(p.occ, 0)) +
+    (p.dayUseCount > 0 ? kpi('대실 (일평균)', `${fmtEokManwon(p.dayUsePrice)}×${p.dayUseCount}건`) : '') +
+    money('고정비 (월세+인건비+기타)', p.rent + p.labor + p.fixed) +
+    kpi('OTA 수수료', fmtPct(p.fee, 0)) +
+    `</div>` +
+    `<div class="klabel">월간 손익</div><div class="kpis">` +
+    money('숙박 매출', r.grossRevenue) +
+    (r.dayUseRevenue > 0 ? money('대실 매출', r.dayUseRevenue) : '') +
+    money('월 매출 합계', r.grossRevenue + r.dayUseRevenue) +
+    money('OTA 수수료', -r.feeCost, 'neg') +
+    money('변동비 (청소 등)', -r.variableCost, 'neg') +
+    money('고정비', -r.fixedCost, 'neg') +
+    (r.interest > 0 ? money('대출이자 (월)', -r.interest, 'neg') : '') +
+    money(`순이익${hasTax ? ' (세전)' : ''}`, r.netMonthly, sign(r.netMonthly)) +
+    (hasTax ? money('세금 (추정)', -r.tax, 'neg') + money('세후 순이익', r.netAfterTax, sign(r.netAfterTax)) : '') +
+    `</div>` +
+    `<div class="klabel">손익분기점</div><div class="kpis">` +
+    kpi('BEP 가동률', r.bepOcc == null ? '–' : fmtPct(r.bepOcc, 0)) +
+    kpi('BEP 1박 요금', r.bepAdr == null ? '–' : fmtEokManwon(r.bepAdr)) +
+    kpi('가동률 여유 폭', gapOcc == null ? '–' : `${gapOcc >= 0 ? '+' : ''}${gapOcc.toFixed(0)}%p`, gapOcc == null ? '' : sign(gapOcc)) +
+    `</div>`;
 
   renderSensitivity(p);
 }

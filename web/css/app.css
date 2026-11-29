@@ -165,6 +165,20 @@ select, input[type='number'], input[type='text'] {
 .tile.signal-good .value { color: var(--good-text); }
 .tile.signal-bad .value { color: var(--bad-text); }
 
+/* 계산기: 히어로 숫자 + KPI 그리드 */
+#calc-hero .hero-num { font-size: 27px; font-weight: 800; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
+#calc-hero .hero-num.pos { color: var(--accent); }
+#calc-hero .hero-num.neg { color: var(--bad-text); }
+#calc-hero .hero-num .unit { font-size: 14px; font-weight: 600; color: var(--text-2); letter-spacing: 0; }
+#calc-hero .hero-sub { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+@media (max-width: 360px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+.kpi { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--surface-1); min-width: 0; }
+.kpi .l { font-size: 10.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi .v { font-size: 14.5px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.kpi .v.pos { color: var(--accent); }
+.kpi .v.neg { color: var(--bad-text); }
+
 .chart-wrap { position: relative; }
 .chart-wrap svg { display: block; width: 100%; height: auto; }
 .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-2); margin: 2px 0 8px; flex-wrap: wrap; }
