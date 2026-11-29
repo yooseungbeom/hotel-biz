@@ -180,25 +180,32 @@ function demandMetrics(node) {
   const n = visitorsData.months.length;
   if (n < 12) return null;
   const tot = (i) => (node.local[i] || 0) + (node.out[i] || 0) + (node.frgn[i] || 0);
-  let last12 = 0, out12 = 0;
+  let last12 = 0, out12 = 0, frgn12 = 0;
   for (let i = n - 12; i < n; i++) {
     last12 += tot(i);
     out12 += (node.out[i] || 0) + (node.frgn[i] || 0);
+    frgn12 += node.frgn[i] || 0;
   }
-  let prev12 = null;
+  let prev12 = null, frgnPrev12 = null;
   if (n >= 24) {
     prev12 = 0;
-    for (let i = n - 24; i < n - 12; i++) prev12 += tot(i);
+    frgnPrev12 = 0;
+    for (let i = n - 24; i < n - 12; i++) {
+      prev12 += tot(i);
+      frgnPrev12 += node.frgn[i] || 0;
+    }
   }
   return {
     last12,
     yoy: prev12 > 0 ? last12 / prev12 - 1 : null,
     outRatio: last12 > 0 ? out12 / last12 : null,
+    frgnRatio: last12 > 0 ? frgn12 / last12 : null,
+    frgnYoy: frgnPrev12 > 0 ? frgn12 / frgnPrev12 - 1 : null,
   };
 }
 
 const LV_LABEL = { good: '좋음', warn: '주의', bad: '위험' };
-const SIG_ICON = { closure: '🏚️', survival: '🕐', supply: '📈', demand: '🧍', out: '🧳', sat: '🚦' };
+const SIG_ICON = { closure: '🏚️', survival: '🕐', supply: '📈', demand: '🧍', out: '🧳', frgn: '✈️', sat: '🚦' };
 
 function renderSignals(agg, cats) {
   const box = document.getElementById('signal-box');
@@ -216,6 +223,8 @@ function renderSignals(agg, cats) {
     netRatio: sup.open > 0 ? (sup.opens3 - sup.closes3) / sup.open : null,
     yoy: dem?.yoy ?? null,
     outRatio: dem?.outRatio ?? null,
+    frgnRatio: dem?.frgnRatio ?? null,
+    frgnYoy: dem?.frgnYoy ?? null,
     sat: saturationFor(),
   });
   box.innerHTML =
