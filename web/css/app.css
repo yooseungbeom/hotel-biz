@@ -331,15 +331,24 @@ table.sens td { border-radius: 4px; }
 .signal-lamp.bad { background: var(--status-critical); }
 .signal-head .verdict { font-size: 17px; font-weight: 700; }
 .signal-head .hint { font-size: 12px; color: var(--text-2); }
-.signal-rows { display: grid; gap: 7px; }
-.signal-row { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
-.signal-row .mark { width: 9px; height: 9px; border-radius: 50%; flex: none; align-self: center; background: var(--axis); }
-.signal-row .mark.good { background: var(--status-good); }
-.signal-row .mark.warn { background: var(--status-warn); }
-.signal-row .mark.bad { background: var(--status-critical); }
-.signal-row .lbl { color: var(--text-2); min-width: 112px; flex: none; }
-.signal-row b { font-variant-numeric: tabular-nums; }
-.signal-row .why { color: var(--text-2); }
+.signal-rows { display: block; }
+.sig { display: flex; align-items: center; gap: 11px; padding: 10px 0; border-bottom: 1px solid var(--grid); }
+.sig:last-child { border-bottom: none; padding-bottom: 2px; }
+.sig .ico {
+  width: 36px; height: 36px; border-radius: 11px; flex: none;
+  display: flex; align-items: center; justify-content: center; font-size: 17px;
+}
+.sig .ico.good { background: color-mix(in srgb, var(--status-good) 14%, var(--surface-1)); }
+.sig .ico.warn { background: color-mix(in srgb, var(--status-warn) 16%, var(--surface-1)); }
+.sig .ico.bad { background: color-mix(in srgb, var(--status-critical) 14%, var(--surface-1)); }
+.sig .ico.none { background: var(--grid); }
+.sig .nm { flex: 1; font-size: 13.5px; font-weight: 600; min-width: 0; }
+.sig .nm small { display: block; font-weight: 400; font-size: 11.5px; color: var(--text-2); margin-top: 1px; font-variant-numeric: tabular-nums; }
+.pill { font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 99px; flex: none; }
+.pill.good { background: color-mix(in srgb, var(--status-good) 14%, var(--surface-1)); color: var(--good-text); }
+.pill.warn { background: color-mix(in srgb, var(--status-warn) 18%, var(--surface-1)); color: var(--text-1); }
+.pill.bad { background: color-mix(in srgb, var(--status-critical) 14%, var(--surface-1)); color: var(--bad-text); }
+.pill.none { background: var(--grid); color: var(--text-2); }
 
 @media (max-width: 520px) {
   .calc-grid { grid-template-columns: 1fr 1fr; }

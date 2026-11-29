@@ -198,6 +198,7 @@ function demandMetrics(node) {
 }
 
 const LV_LABEL = { good: '좋음', warn: '주의', bad: '위험' };
+const SIG_ICON = { closure: '🏚️', survival: '🕐', supply: '📈', demand: '🧍', out: '🧳', sat: '🚦' };
 
 function renderSignals(agg, cats) {
   const box = document.getElementById('signal-box');
@@ -222,11 +223,13 @@ function renderSignals(agg, cats) {
     (dem && vf ? `<span class="hint">수요: ${vf.scope} 기준</span>` : '') +
     `</div><div class="signal-rows">` +
     res.signals
-      .map((s) =>
-        s.level
-          ? `<div class="signal-row"><span class="mark ${s.level}"></span><span class="lbl">${s.label}</span><b>${s.value ?? ''}</b><span class="why">${s.desc} · ${LV_LABEL[s.level]}</span></div>`
-          : `<div class="signal-row"><span class="mark"></span><span class="lbl">${s.label}</span><span class="why">${s.desc}</span></div>`,
-      )
+      .map((s) => {
+        const lv = s.level || 'none';
+        const detail = s.value ? `${s.value} — ${s.desc}` : s.desc;
+        return `<div class="sig"><div class="ico ${lv}">${SIG_ICON[s.id] || '📋'}</div>` +
+          `<div class="nm">${s.label}<small>${detail}</small></div>` +
+          `<span class="pill ${lv}">${s.level ? LV_LABEL[s.level] : '자료 없음'}</span></div>`;
+      })
       .join('') +
     `</div>`;
 }
