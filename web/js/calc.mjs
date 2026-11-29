@@ -1,4 +1,4 @@
-import { profit, sensitivity } from './profit-model.mjs';
+import { profit, sensitivity, paybackSummary } from './profit-model.mjs';
 import { fmtPct, fmtEokManwon } from './format.mjs';
 import { readRates, deleteRate, mergeRates, summarizeRates, refFor, saveRef, readRefs, encodeShare, authorsOf } from './rates.mjs';
 
@@ -74,7 +74,53 @@ function render() {
     kpi('가동률 여유 폭', gapOcc == null ? '–' : `${gapOcc >= 0 ? '+' : ''}${gapOcc.toFixed(0)}%p`, gapOcc == null ? '' : sign(gapOcc)) +
     `</div>`;
 
+  renderPayback(r, p);
   renderSensitivity(p);
+}
+
+/** 투자금(시설·권리금) 회수 예상: KPI + 누적 순이익 vs 투자금 그래프 */
+function renderPayback(r, p) {
+  const box = $('calc-payback');
+  const s = paybackSummary(r, p);
+  const head = `<div class="klabel">투자금 회수 예상</div>`;
+  if (s.state === 'no-invest') {
+    box.innerHTML = head + `<div class="placeholder">시설·권리금(원)을 입력하면 회수 기간을 계산합니다</div>`;
+    return;
+  }
+  if (s.state === 'never') {
+    box.innerHTML = head +
+      `<div class="kpis" style="grid-template-columns:1fr"><div class="kpi"><div class="l">회수 예상 기간</div><div class="v neg">회수 불가 — 월 순이익이 0 이하</div></div></div>`;
+    return;
+  }
+  // 좌표: x 42~368(년), y 135~20(누적액). 교차점이 화면 안에 오도록 가로축 여유 25%
+  const X0 = 42, X1 = 368, Y0 = 135, Y1 = 20;
+  const yearsMax = Math.max(15, Math.ceil(s.years * 1.25));
+  const cumMax = r.netAfterTax * 12 * yearsMax;
+  const yMax = Math.max(s.capex, cumMax) * 1.05;
+  const xAt = (yr) => X0 + ((X1 - X0) * yr) / yearsMax;
+  const yAt = (v) => Y0 - ((Y0 - Y1) * v) / yMax;
+  const yCap = yAt(s.capex);
+  const xCross = xAt(s.years), yEnd = yAt(cumMax);
+  const xTicks = [0, 1, 2, 3].map((i) => Math.round((yearsMax * i) / 3));
+  const crossAnchor = xCross > (X0 + X1) / 2 ? 'end' : 'start';
+  box.innerHTML = head +
+    `<div class="kpis" style="grid-template-columns:1fr 1fr">` +
+    `<div class="kpi"><div class="l">회수 예상 기간</div><div class="v pos">약 ${s.years.toFixed(1)}년</div></div>` +
+    `<div class="kpi"><div class="l">5년 후 누적 순이익</div><div class="v">${fmtEokManwon(s.cum5y)}</div></div></div>` +
+    `<svg class="payback-chart" viewBox="0 0 380 170" role="img" aria-label="누적 순이익과 투자금 회수 시점">` +
+    `<line x1="${X0}" y1="${Y1}" x2="${X0}" y2="${Y0}" stroke="var(--grid)"/>` +
+    `<line x1="${X0}" y1="${Y0}" x2="${X1}" y2="${Y0}" stroke="var(--axis)"/>` +
+    xTicks.map((yr, i) =>
+      `<text x="${xAt(yr)}" y="151" font-size="9.5" fill="var(--text-2)" text-anchor="${i === 0 ? 'start' : i === 3 ? 'end' : 'middle'}">${yr}년</text>`).join('') +
+    `<text x="${X0 - 6}" y="${Y0 + 4}" font-size="9.5" fill="var(--text-2)" text-anchor="end">0</text>` +
+    `<line x1="${X0}" y1="${yCap}" x2="${X1}" y2="${yCap}" stroke="var(--axis)" stroke-width="1.5" stroke-dasharray="4 4"/>` +
+    `<text x="${X0 + 4}" y="${yCap - 5}" font-size="10" fill="var(--text-2)" font-weight="600">투자금 ${fmtEokManwon(s.capex)}</text>` +
+    `<path d="M${X0},${Y0} L${X1},${yEnd} L${X1},${Y0} Z" fill="var(--accent)" opacity="0.08"/>` +
+    `<path d="M${X0},${Y0} L${X1},${yEnd}" stroke="var(--accent)" stroke-width="2" fill="none"/>` +
+    `<circle cx="${xCross}" cy="${yCap}" r="5" fill="var(--accent)" stroke="var(--surface-1)" stroke-width="2"/>` +
+    `<text x="${xCross + (crossAnchor === 'end' ? -8 : 8)}" y="${Math.min(yCap + 20, Y0 - 4)}" font-size="11" fill="var(--text-1)" font-weight="700" text-anchor="${crossAnchor}">${s.years.toFixed(1)}년에 회수</text>` +
+    `</svg>` +
+    `<p class="chart-note">누적 세전·세후 순이익(파란 선)이 시설·권리금 투자(점선)를 넘는 시점입니다.</p>`;
 }
 
 function renderSensitivity(p) {

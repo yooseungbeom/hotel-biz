@@ -178,6 +178,8 @@ select, input[type='number'], input[type='text'] {
 .kpi .v { font-size: 14.5px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
 .kpi .v.pos { color: var(--accent); }
 .kpi .v.neg { color: var(--bad-text); }
+.payback-chart { width: 100%; height: auto; margin-top: 8px; display: block; }
+.chart-note { font-size: 11px; color: var(--text-2); margin: 4px 0 0; }
 
 .chart-wrap { position: relative; }
 .chart-wrap svg { display: block; width: 100%; height: auto; }
