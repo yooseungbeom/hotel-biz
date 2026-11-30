@@ -217,8 +217,8 @@ async function analyze() {
       if (near.list.length) {
         $('trades-hint').textContent = `· ${sggLabel}`;
         const amounts = near.list.map((x) => x.amountManwon).filter(Boolean);
-        // 적정 매입가: 건물 통거래('일반')만 — 집합건물 호 단위 거래는 ㎡당가가 튐
-        const whole = tradesNear(t.items.filter((x) => x.buildingType !== '집합'), geo.sigunguCd, Infinity).list;
+        // ㎡당가 환산: 건물 통거래로 확인된('일반') 거래만 — 집합(호 단위) 거래·유형 미상 거래는 제외
+        const whole = tradesNear(t.items.filter((x) => x.buildingType === '일반'), geo.sigunguCd, Infinity).list;
         const fair = fairPriceRange(whole, ctx.totArea);
         $('trades-kpis').innerHTML = [
           ['최근 거래', `${near.list.length}건`],
