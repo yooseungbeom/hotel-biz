@@ -5,8 +5,8 @@ import { STATUS_MODES, statusPass, bubbleCount, modeFrom } from './map-filter.mj
 import { CATS, catLabel } from './format.mjs';
 import { vworldKey, zoneTileUrl, zoneAt, ZONE_OPTIONS, zoneLayersFor } from './vworld.mjs';
 import { deepLinks } from './rates.mjs';
+import { loadMapLibre, baseStyle } from './maplibre-loader.mjs';
 
-const MAPLIBRE_VER = '4.7.1';
 const DETAIL_ZOOM = 8.5; // 이 줌 이상 = 개별 점·클러스터, 미만 = 시군구 버블
 let map = null;
 let loaded = false;
@@ -20,21 +20,6 @@ let regionsAgg = null; // regions.json (버블 수치)
 let sidoInfo = {}; // 시도 → {n, bbox}
 let totalSidos = 0;
 let loadedSidos = new Set();
-
-function loadMapLibre() {
-  if (window.maplibregl) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const css = document.createElement('link');
-    css.rel = 'stylesheet';
-    css.href = `https://unpkg.com/maplibre-gl@${MAPLIBRE_VER}/dist/maplibre-gl.css`;
-    document.head.appendChild(css);
-    const s = document.createElement('script');
-    s.src = `https://unpkg.com/maplibre-gl@${MAPLIBRE_VER}/dist/maplibre-gl.js`;
-    s.onload = resolve;
-    s.onerror = () => reject(new Error('maplibre 로드 실패'));
-    document.head.appendChild(s);
-  });
-}
 
 const cssColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#888';
 
@@ -413,19 +398,7 @@ export async function initMapView() {
 
   map = new maplibregl.Map({
     container,
-    style: {
-      version: 8,
-      glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
-      sources: {
-        osm: {
-          type: 'raster',
-          tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-          tileSize: 256,
-          attribution: '© OpenStreetMap contributors',
-        },
-      },
-      layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
-    },
+    style: baseStyle(),
     center: [127.8, 36.3],
     zoom: 6,
     attributionControl: { compact: true },

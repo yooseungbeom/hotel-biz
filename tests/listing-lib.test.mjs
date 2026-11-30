@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   geocode, fetchBldg, pickBldgRecord, toPermitBldg, nearestSchoolM,
-  tradesNear, isEupMyeon, zonesFrom, fetchLanduse, eupMyeonFromText, normalizeUnit, fetchExpos, onbidNear,
+  tradesNear, isEupMyeon, zonesFrom, fetchLanduse, eupMyeonFromText, normalizeUnit, fetchExpos, onbidNear, onbidAddress,
 } from '../web/js/listing-lib.mjs';
 
 const geoResp = (over = {}) => ({
@@ -129,6 +129,18 @@ test('tradesNear: 같은 시군구 최근 N건 + ㎡당가 중앙값', () => {
   assert.equal(r.list.length, 2);
   assert.equal(r.list[0].ym, '2026-10');
   assert.equal(r.medianUnitPrice, 200); // null 제외한 [100,300,200] 중앙값
+});
+
+test('onbidAddress: 공매 물건명에서 지번 주소까지만', () => {
+  assert.equal(onbidAddress('경기도 시흥시 월곶동 1005-19 숙박시설'), '경기도 시흥시 월곶동 1005-19');
+  assert.equal(onbidAddress('강원특별자치도 평창군 봉평면 면온리 922 더화이트호텔 제5층 제502B호 숙박시설'), '강원특별자치도 평창군 봉평면 면온리 922');
+  assert.equal(onbidAddress('경상남도 진주시 상대동 192-6 제4층 제401호 숙박시설'), '경상남도 진주시 상대동 192-6');
+  assert.equal(onbidAddress('강원특별자치도 양양군 서면 오색리 산 12-3 펜션'), '강원특별자치도 양양군 서면 오색리 산 12-3');
+});
+
+test('onbidAddress: 지번이 없으면 null', () => {
+  assert.equal(onbidAddress('숙박시설 일괄매각'), null);
+  assert.equal(onbidAddress(''), null);
 });
 
 test('normalizeUnit: 동은 "동" 붙이고 호는 "호" 뗌', () => {

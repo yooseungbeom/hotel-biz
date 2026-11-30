@@ -49,7 +49,8 @@ export const BIZ_OPTIONS = [
 export function summarizeVerdicts(verdicts) {
   const counts = { ok: 0, cond: 0, no: 0, unknown: 0 };
   for (const v of verdicts) counts[v.verdict] = (counts[v.verdict] || 0) + 1;
-  const best = counts.ok ? 'ok' : counts.cond ? 'cond' : counts.no ? 'no' : 'unknown';
+  // 판단불가가 섞여 있으면 '어려움'으로 단정하지 않음 — 정보가 채워지면 가능할 수 있음
+  const best = counts.ok ? 'ok' : counts.cond ? 'cond' : counts.unknown ? 'unknown' : counts.no ? 'no' : 'unknown';
   return { best, counts };
 }
 

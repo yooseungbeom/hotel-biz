@@ -442,7 +442,7 @@ table.sens td { border-radius: 4px; }
 .ob-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 .ob-item { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
 .ob-top { display: flex; align-items: flex-start; gap: 8px; justify-content: space-between; }
-.ob-name { font-size: 13.5px; font-weight: 600; line-height: 1.4; min-width: 0; }
+.ob-name { flex: 1; font-size: 13.5px; font-weight: 600; line-height: 1.4; min-width: 0; }
 .ob-prices { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .ob-prices b { font-weight: 700; }
 .ob-prices .min b { color: var(--accent); }
@@ -450,3 +450,43 @@ table.sens td { border-radius: 4px; }
 .ob-meta a { color: var(--accent); }
 .lst-foot { margin-top: 12px; }
 .basis[hidden], .lst-pick[hidden], .ob-list[hidden] { display: none; } /* display:flex가 hidden을 덮지 않도록 */
+
+/* ── 위치 보기 팝업 ───────────────────────────────────────── */
+.loc-backdrop { position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.loc-backdrop[hidden] { display: none; }
+.loc-modal { background: var(--surface-1); color: var(--text-1); border: 1px solid var(--border); border-radius: 14px; width: min(720px, 100%); display: flex; flex-direction: column; overflow: hidden; }
+.loc-head { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px 10px; border-bottom: 1px solid var(--grid); }
+.loc-titles { flex: 1; min-width: 0; }
+.loc-head h3 { margin: 0; font-size: 15px; line-height: 1.35; }
+.loc-sub { margin: 3px 0 0; font-size: 12px; color: var(--text-2); }
+.loc-close { border: none; background: none; color: var(--text-2); font-size: 16px; cursor: pointer; padding: 4px 6px; }
+.loc-map { height: min(60dvh, 460px); position: relative; }
+.loc-map .placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; line-height: 1.6; }
+.loc-foot { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 16px 14px; font-size: 12.5px; color: var(--text-2); }
+.loc-foot a { color: var(--accent); }
+.loc-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+  border: 1px solid var(--axis); background: var(--surface-1); color: var(--text-1);
+  border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 600;
+}
+.loc-btn:hover { border-color: var(--accent); color: var(--accent); }
+.lst-result-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.lst-result-head h2 { margin: 0; }
+
+/* ── PC 넓은 화면: 폭을 화면에 맞춰 넓히고 카드를 여러 열로 흐르게 (모든 탭) ── */
+@media (min-width: 1100px) {
+  main { max-width: min(96vw, 1680px); padding-left: 24px; padding-right: 24px; }
+  #view-analysis, #view-calc, #view-listing { columns: 2; column-gap: 16px; }
+  .view > * { break-inside: avoid; }
+  /* 지역 선택·매물 주소 입력처럼 전체 흐름을 이끄는 카드와 카드 밖 버튼·출처 문구는 전체 폭 */
+  #view-analysis > .card:first-child,
+  #view-listing > .card:first-child,
+  #view-listing > .card:last-child,
+  .view > .btn-row,
+  .view > p.note { column-span: all; }
+  #map-container { height: calc(100dvh - 200px); min-height: 560px; }
+}
+@media (min-width: 1700px) {
+  #view-analysis { columns: 3; }
+}
+.loc-btn[hidden] { display: none; }

@@ -141,6 +141,15 @@ export function tradesNear(items, sggCd, n = 10) {
   return { list: list.slice(0, n), medianUnitPrice };
 }
 
+/** 공매 물건명 '시도 시군구 동 1005-19 숙박시설 …' → 지번 주소까지만(지오코딩용). 지번 없으면 null */
+export function onbidAddress(name) {
+  const t = String(name || '').trim().split(/\s+/);
+  for (let i = 2; i < t.length; i++) {
+    if (/^\d+(-\d+)?$/.test(t[i])) return t.slice(0, i + 1).join(' ');
+  }
+  return null;
+}
+
 /** 같은 시도 + 시군구(공매는 '천안시'처럼 시 단위로 오기도 해 접두 매칭) */
 export function onbidNear(items, sidoFull, sgg) {
   return (items || []).filter((o) =>

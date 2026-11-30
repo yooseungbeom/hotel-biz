@@ -270,6 +270,11 @@ test('summarizeVerdicts: 가장 좋은 판정과 판정별 개수', () => {
   assert.deepEqual(s.counts, { ok: 1, cond: 2, no: 1, unknown: 0 });
 });
 
+test('summarizeVerdicts: 가능·조건부가 없고 판단불가가 섞이면 "어려움"으로 단정하지 않음', () => {
+  assert.equal(summarizeVerdicts([{ verdict: 'no' }, { verdict: 'no' }, { verdict: 'unknown' }]).best, 'unknown');
+  assert.equal(summarizeVerdicts([{ verdict: 'no' }, { verdict: 'no' }]).best, 'no');
+});
+
 test('summarizeVerdicts: 전부 판단불가면 best unknown', () => {
   assert.equal(summarizeVerdicts([{ verdict: 'unknown' }]).best, 'unknown');
   assert.equal(summarizeVerdicts([]).best, 'unknown');

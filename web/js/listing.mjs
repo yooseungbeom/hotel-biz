@@ -2,10 +2,11 @@
 import { vworldKey, zoneAt, jsonp } from './vworld.mjs';
 import {
   geocode, fetchBldg, toPermitBldg, fetchLanduse,
-  zonesFrom, nearestSchoolM, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText,
+  zonesFrom, nearestSchoolM, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText, onbidAddress,
 } from './listing-lib.mjs';
 import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts } from './permit.mjs';
 import { fmtEokManwon } from './format.mjs';
+import { openLocation } from './locmap.mjs';
 
 const $ = (id) => document.getElementById(id);
 const SIDO_SHORT = {
@@ -135,7 +136,7 @@ async function analyze() {
   const addr = $('listing-addr').value.trim();
   if (!addr) return;
   status('조회 중…');
-  for (const id of ['listing-result', 'listing-bldg', 'listing-manual', 'listing-trades', 'listing-onbid-near']) $(id).hidden = true;
+  for (const id of ['listing-result', 'listing-bldg', 'listing-manual', 'listing-trades', 'listing-onbid-near', 'listing-loc']) $(id).hidden = true;
   $('listing-pick').hidden = true;
   $('expos-pick').hidden = true;
 
@@ -151,6 +152,7 @@ async function analyze() {
     return;
   }
   ctx.geo = geo;
+  $('listing-loc').hidden = false;
   ctx.eupMyeon = isEupMyeon(geo.text);
   $('listing-addr-echo').textContent = `· ${geo.text}`;
 
@@ -230,6 +232,7 @@ function onbidListHtml(items) {
       <div class="ob-top">
         <span class="ob-name">${esc(o.name)}</span>
         <span class="pill none">${esc(o.status || o.prpt)}</span>
+        ${onbidAddress(o.name) ? `<button class="loc-btn" type="button" data-loc-addr="${esc(onbidAddress(o.name))}" data-loc-title="${esc(o.name)}">📍 위치 보기</button>` : ''}
       </div>
       <div class="ob-prices">
         <span>감정가 <b>${o.apprAmt ? fmtEokManwon(o.apprAmt) : '–'}</b></span>
@@ -295,6 +298,26 @@ export async function initListing() {
       isCollective: false,
     };
     judgeAndRender(bldg, Number($('manual-area').value) || null);
+  });
+  $('listing-loc').addEventListener('click', () => {
+    const g = ctx.geo;
+    if (!g) return;
+    openLocation({ title: '분석한 매물', sub: g.text, lat: g.lat, lng: g.lng });
+  });
+  $('view-listing').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-loc-addr]');
+    if (!b) return;
+    const addr = b.dataset.locAddr;
+    const key = vworldKey();
+    openLocation({
+      title: b.dataset.locTitle,
+      sub: addr,
+      resolve: async () => {
+        if (!key) return null;
+        const g = await geocode(addr, key, jsonp);
+        return g ? { lat: g.lat, lng: g.lng } : null;
+      },
+    });
   });
   document.addEventListener('click', (e) => {
     const a = e.target.closest('[data-copy]');
