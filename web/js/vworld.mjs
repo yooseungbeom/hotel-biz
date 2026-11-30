@@ -14,10 +14,20 @@ export function vworldKey(host = typeof location !== 'undefined' ? location.host
 // 용도지역(국토계획법): 도시·관리·농림·자연환경보전 — WMS 한 요청 최대 4개 레이어
 export const ZONE_LAYERS = 'lt_c_uq111,lt_c_uq112,lt_c_uq113,lt_c_uq114';
 
-export function zoneTileUrl(key, domain) {
+export const ZONE_OPTIONS = [
+  { id: 'all', label: '전체', layers: ZONE_LAYERS },
+  { id: 'urban', label: '도시지역(주거·상업·공업·녹지)', layers: 'lt_c_uq111' },
+  { id: 'mgmt', label: '관리지역', layers: 'lt_c_uq112' },
+  { id: 'agri', label: '농림지역', layers: 'lt_c_uq113' },
+  { id: 'nature', label: '자연환경보전지역', layers: 'lt_c_uq114' },
+];
+
+export const zoneLayersFor = (id) => (ZONE_OPTIONS.find((o) => o.id === id) || ZONE_OPTIONS[0]).layers;
+
+export function zoneTileUrl(key, domain, layers = ZONE_LAYERS) {
   return (
     'https://api.vworld.kr/req/wms?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0' +
-    `&LAYERS=${ZONE_LAYERS}&STYLES=${ZONE_LAYERS}` +
+    `&LAYERS=${layers}&STYLES=${layers}` +
     '&CRS=EPSG:900913&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256' +
     '&FORMAT=image/png&TRANSPARENT=true&EXCEPTIONS=text/xml' +
     `&KEY=${key}&DOMAIN=${domain}`

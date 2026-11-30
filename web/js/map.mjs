@@ -3,14 +3,14 @@
 import { loadCore, loadMapIndex, loadMapSido } from './data.mjs';
 import { STATUS_MODES, statusPass, bubbleCount, modeFrom } from './map-filter.mjs';
 import { CATS, catLabel } from './format.mjs';
-import { vworldKey, zoneTileUrl, zoneAt } from './vworld.mjs';
+import { vworldKey, zoneTileUrl, zoneAt, ZONE_OPTIONS, zoneLayersFor } from './vworld.mjs';
 import { deepLinks } from './rates.mjs';
 
 const MAPLIBRE_VER = '4.7.1';
 const DETAIL_ZOOM = 8.5; // 이 줌 이상 = 개별 점·클러스터, 미만 = 시군구 버블
 let map = null;
 let loaded = false;
-const state = { cats: new Set(CATS.map((c) => c.id).filter((c) => c !== 'other')), status: 'open', zone: false };
+const state = { cats: new Set(CATS.map((c) => c.id).filter((c) => c !== 'other')), status: 'open', zone: false, zoneSel: 'all' };
 
 let allFeatures = []; // 로드된 시도들의 포인트 (누적)
 let placeIdx = []; // 업소명 검색 색인 (누적)
@@ -265,9 +265,17 @@ function setZone(on) {
   btn.setAttribute('aria-pressed', on);
   legend.innerHTML = ZONE_LEGEND_HTML;
   legend.hidden = !on;
+  const sel = document.getElementById('map-zone-sel');
+  if (sel) sel.disabled = !on;
   if (!map || !map.getLayer('clusters')) return; // 스타일 로드 전이면 load 핸들러에서 적용
+  const layers = zoneLayersFor(state.zoneSel);
+  if (on && map.getSource('vworld-zone') && map.__zoneLayers !== layers) {
+    map.removeLayer('vworld-zone');
+    map.removeSource('vworld-zone');
+  }
   if (on && !map.getSource('vworld-zone')) {
-    map.addSource('vworld-zone', { type: 'raster', tiles: [zoneTileUrl(key, location.hostname)], tileSize: 256 });
+    map.__zoneLayers = layers;
+    map.addSource('vworld-zone', { type: 'raster', tiles: [zoneTileUrl(key, location.hostname, layers)], tileSize: 256 });
     map.addLayer(
       { id: 'vworld-zone', type: 'raster', source: 'vworld-zone', paint: { 'raster-opacity': 0.55 } },
       'sgg-bubbles', // 버블·점 아래에 깔기
@@ -380,6 +388,9 @@ export async function initMapView() {
   statusSel.addEventListener('change', () => setStatus(true, statusSel.value));
   setStatus(false);
   document.getElementById('map-zone').addEventListener('click', () => setZone(!state.zone));
+  const zoneSel = document.getElementById('map-zone-sel');
+  zoneSel.innerHTML = ZONE_OPTIONS.map((o) => `<option value="${o.id}">${o.label}</option>`).join('');
+  zoneSel.addEventListener('change', () => { state.zoneSel = zoneSel.value; setZone(true); });
 
   const [index, core] = await Promise.all([loadMapIndex(), loadCore(), loadMapLibre()]).catch((e) => {
     container.innerHTML = `<div class="placeholder">지도 로드 실패: ${e.message}</div>`;
