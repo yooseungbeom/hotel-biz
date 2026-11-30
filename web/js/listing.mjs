@@ -4,7 +4,7 @@ import {
   geocode, fetchBldg, toPermitBldg, fetchLanduse,
   zonesFrom, nearestSchoolM, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText,
 } from './listing-lib.mjs';
-import { judgePermits } from './permit.mjs';
+import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS } from './permit.mjs';
 import { fmtWon } from './format.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -53,12 +53,14 @@ function renderVerdicts(verdicts) {
   $('listing-result').hidden = false;
 }
 
+let lastVerdicts = null;
+
 function judgeAndRender(bldg, unitArea, unitUse = null) {
-  const verdicts = judgePermits({
+  lastVerdicts = judgePermits({
     zones: ctx.zones, landuses: ctx.landuses, schoolDistM: ctx.schoolDistM,
     bldg, unitArea, unitUse, isEupMyeon: ctx.eupMyeon,
   });
-  renderVerdicts(verdicts);
+  renderVerdicts(filterVerdicts(lastVerdicts, $('listing-biz').value));
 }
 
 function renderBldg(rec) {
@@ -200,6 +202,11 @@ function initOnbidFilters() {
 }
 
 export async function initListing() {
+  $('listing-biz').innerHTML = BIZ_OPTIONS.map((o) => `<option value="${o.id}">${esc(o.label)}</option>`).join('');
+  $('listing-biz').addEventListener('change', () => {
+    if (lastVerdicts) renderVerdicts(filterVerdicts(lastVerdicts, $('listing-biz').value));
+  });
+  $('manual-use').innerHTML = USE_OPTIONS.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
   $('listing-go').addEventListener('click', analyze);
   $('listing-addr').addEventListener('keydown', (e) => { if (e.key === 'Enter') analyze(); });
   $('manual-go').addEventListener('click', () => {

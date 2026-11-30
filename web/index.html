@@ -219,6 +219,7 @@
           <input id="listing-addr" type="search" placeholder="지번 주소 입력 — 예) 천안시 동남구 신부동 462-1" style="flex:1;min-width:220px" enterkeyhint="search" />
           <button class="btn" id="listing-go">분석</button>
         </div>
+        <label class="sel" style="margin-top:8px"><span>검토할 업종</span><select id="listing-biz" aria-label="검토할 숙박 업종"></select></label>
         <p class="note" id="listing-status" hidden></p>
       </div>
 
@@ -250,10 +251,7 @@
         <h2>✍️ 건물 정보 직접 입력 <span class="hint">· 대장 조회가 안 될 때 매물 광고 기준으로</span></h2>
         <div class="btn-row" style="margin-top:0;align-items:center">
           <label class="sel"><span>주용도</span>
-            <select id="manual-use">
-              <option>숙박시설</option><option>단독주택</option><option>다가구주택</option>
-              <option>제2종근린생활시설</option><option>업무시설</option><option>기타</option>
-            </select></label>
+            <select id="manual-use"></select></label>
           <label class="sel"><span>연면적(㎡)</span><input id="manual-area" type="number" min="0" style="width:90px" /></label>
           <label class="sel"><span>지상층수</span><input id="manual-floors" type="number" min="0" style="width:70px" /></label>
           <button class="btn" id="manual-go">이 정보로 판정</button>

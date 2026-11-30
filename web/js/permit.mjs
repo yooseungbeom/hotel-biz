@@ -35,6 +35,29 @@ const RANK = { no: 0, unknown: 1, cond: 2, ok: 3 };
 const minV = (...vs) => vs.reduce((a, b) => (RANK[a] <= RANK[b] ? a : b));
 const VLABEL = { ok: '가능', cond: '조건부', no: '불가' };
 
+// 매물 분석 '검토할 업종' 선택지
+export const BIZ_OPTIONS = [
+  { id: 'all', label: '전체 숙박 업종' },
+  { id: 'motel', label: '모텔·여관 (일반숙박업)' },
+  { id: 'hostel', label: '호텔·호스텔 (관광숙박업)' },
+  { id: 'living', label: '생활숙박업' },
+  { id: 'urbanstay', label: '도시민박 (외국인관광 스테이)' },
+  { id: 'ruralstay', label: '농어촌민박 (스테이)' },
+];
+
+export const filterVerdicts = (verdicts, biz) =>
+  BIZ_OPTIONS.some((o) => o.id === biz && biz !== 'all') ? verdicts.filter((v) => v.biz === biz) : verdicts;
+
+// 건물 직접 입력 주용도 — 숙박시설 세부 분류(건축법 시행령 별표1 제15호) + 스테이용 주택
+export const USE_OPTIONS = [
+  { value: '일반숙박시설', label: '일반숙박시설 (모텔·여관)' },
+  { value: '생활숙박시설', label: '생활숙박시설 (레지던스)' },
+  { value: '관광숙박시설', label: '관광숙박시설 (호텔·호스텔)' },
+  { value: '단독주택', label: '단독주택 (스테이)' },
+  { value: '다가구주택', label: '다가구주택 (스테이)' },
+  { value: '기타(숙박 아님)', label: '그 외 용도 — 숙박으로 용도변경 필요' },
+];
+
 export function protectionVerdict(landuses, schoolDistM) {
   const names = (landuses || []).map((l) => l.name || '');
   if (names.some((n) => n.includes('절대보호구역'))) return { level: 'abs', official: true };

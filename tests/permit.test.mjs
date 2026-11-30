@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { judgePermits, protectionVerdict, ZONE_RULES, zoneRule } from '../web/js/permit.mjs';
+import { judgePermits, protectionVerdict, ZONE_RULES, zoneRule, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS } from '../web/js/permit.mjs';
 
 const BIZ = ['motel', 'living', 'hostel', 'urbanstay', 'ruralstay'];
 const by = (verdicts, biz) => verdicts.find((v) => v.biz === biz);
@@ -164,6 +164,32 @@ test('permit: 동 지역 주거지역이면 ruralstay no', () => {
 
 test('permit: 읍면 여부를 모르면(null) ruralstay unknown', () => {
   assert.equal(by(judgePermits({ ...base, zones: [], bldg: houseBldg, isEupMyeon: null }), 'ruralstay').verdict, 'unknown');
+});
+
+// ── 숙박 업종 세분화 선택 ───────────────────────────────────
+test('BIZ_OPTIONS: 전체 + 숙박 업종 5종', () => {
+  assert.deepEqual(BIZ_OPTIONS.map((o) => o.id), ['all', 'motel', 'hostel', 'living', 'urbanstay', 'ruralstay']);
+});
+
+test('filterVerdicts: 선택한 업종만, all이면 전부', () => {
+  const v = judgePermits(base);
+  assert.deepEqual(filterVerdicts(v, 'hostel').map((x) => x.biz), ['hostel']);
+  assert.equal(filterVerdicts(v, 'all').length, 5);
+  assert.equal(filterVerdicts(v, 'unknown-id').length, 5);
+});
+
+test('USE_OPTIONS: 직접 입력 주용도는 숙박시설 세부 분류 + 스테이용 주택만', () => {
+  const labels = USE_OPTIONS.map((o) => o.value);
+  assert.ok(labels.includes('일반숙박시설'));
+  assert.ok(labels.includes('생활숙박시설'));
+  assert.ok(labels.includes('관광숙박시설'));
+  assert.ok(labels.includes('단독주택'));
+  assert.ok(!labels.some((l) => /아파트|업무|근린/.test(l)));
+});
+
+test('permit: 직접 입력 "일반숙박시설"도 숙박 용도로 인정', () => {
+  const v = by(judgePermits({ ...base, bldg: { ...lodgingBldg, mainUse: '일반숙박시설' } }), 'hostel');
+  assert.equal(v.verdict, 'ok');
 });
 
 // ── 공통 ─────────────────────────────────────────────────
