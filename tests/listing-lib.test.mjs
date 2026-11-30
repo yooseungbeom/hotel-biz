@@ -49,6 +49,30 @@ test('geocode: PARCEL 실패 시 ROAD로 재시도', async () => {
   assert.equal(g.sigunguCd, '44131');
 });
 
+test('geocode: 도로명 결과(법정동코드 없음)는 좌표로 역지오코딩해 지번·법정동코드 확보', async () => {
+  const calls = [];
+  const g = await geocode('충청남도 천안시 동남구 큰시장길 42', 'KEY', async (url) => {
+    calls.push(url);
+    if (url.includes('request=getAddress')) {
+      return { response: { status: 'OK', result: [{ type: 'parcel', text: '충청남도 천안시 동남구 영성동 92-11',
+        structure: { level1: '충청남도', level2: '천안시 동남구', level4L: '영성동', level4LC: '4413110500', level5: '92-11' } }] } };
+    }
+    if (url.includes('type=PARCEL')) return { response: { status: 'NOT_FOUND' } };
+    return { response: { status: 'OK',
+      refined: { text: '충청남도 천안시 동남구 큰시장길 42 (영성동)', structure: { level1: '충청남도', level2: '천안시 동남구', level4L: '큰시장길', level4LC: '', level5: '42' } },
+      result: { point: { x: '127.1513', y: '36.8018' } } } };
+  });
+  assert.ok(calls.some((u) => u.includes('request=getAddress') && u.includes('point=127.1513,36.8018')));
+  assert.equal(g.lat, 36.8018);
+  assert.equal(g.sigunguCd, '44131');
+  assert.equal(g.bjdongCd, '10500');
+  assert.equal(g.bun, '0092');
+  assert.equal(g.ji, '0011');
+  assert.equal(g.pnu, '4413110500100920011');
+  assert.equal(g.road, '충청남도 천안시 동남구 큰시장길 42 (영성동)');
+  assert.equal(g.text, '충청남도 천안시 동남구 영성동 92-11');
+});
+
 test('geocode: JSONP 타임아웃이면 null', async () => {
   const g = await geocode('x', 'KEY', async () => { throw new Error('timeout'); });
   assert.equal(g, null);
@@ -139,6 +163,17 @@ test('fetchSeptic: Worker /septic 결과를 요약', async () => {
   assert.equal(r.state, 'has');
   assert.ok(r.text.includes('접촉폭기방법'));
   assert.ok(r.text.includes('120인'));
+});
+
+test('fetchSeptic: 하수종말처리장 연결이면 정화조 불필요로 안내, 빈 레코드 무시', async () => {
+  const r = await fetchSeptic({ sigunguCd: '44131', bjdongCd: '10500', bun: '0092', ji: '0011' },
+    async () => new Response(JSON.stringify({ items: [
+      { modeCdNm: '하수종말처리장연결', etcMode: '하수종말처리장연결', capaPsper: 0, capaLube: 0 },
+      { modeCdNm: ' ', capaPsper: 0, capaLube: 0 },
+    ] })));
+  assert.equal(r.state, 'sewer');
+  assert.ok(r.text.includes('공공하수도'));
+  assert.ok(!r.text.includes('처리용량 충족'));
 });
 
 test('fetchSeptic: 기록 없으면 단정하지 않는 안내', async () => {

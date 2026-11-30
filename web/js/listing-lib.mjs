@@ -15,12 +15,36 @@ async function callGeocoder(addr, key, type, jsonpImpl) {
   }
 }
 
-/** 주소 → 좌표+대장코드. 실패 시 null(수동입력 폴백 신호) */
+/** 좌표 → 지번 주소(법정동코드·지번). 도로명 지오코딩 결과엔 법정동코드가 없어 필요 */
+async function reverseParcel(x, y, key, jsonpImpl) {
+  const url =
+    'https://api.vworld.kr/req/address?service=address&request=getAddress&version=2.0' +
+    `&crs=epsg:4326&point=${x},${y}&format=json&type=PARCEL&zipcode=false&simple=false&key=${key}`;
+  try {
+    const j = await jsonpImpl(url);
+    if (j?.response?.status !== 'OK') return null;
+    const res = Array.isArray(j.response.result) ? j.response.result[0] : j.response.result;
+    return res?.structure ? res : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 주소 → 좌표+대장코드. 지번·도로명 모두 지원(도로명은 좌표로 지번 역조회). 실패 시 null(수동입력 폴백 신호) */
 export async function geocode(addr, key, jsonpImpl) {
   let r = await callGeocoder(addr, key, 'PARCEL', jsonpImpl);
   if (!r) r = await callGeocoder(addr, key, 'ROAD', jsonpImpl);
   if (!r) return null;
-  const st = r.refined?.structure || {};
+  let st = r.refined?.structure || {};
+  let text = r.refined?.text || addr;
+  let road = null;
+  if (String(st.level4LC || '').length !== 10) {
+    const rp = await reverseParcel(r.result?.point?.x, r.result?.point?.y, key, jsonpImpl);
+    if (!rp) return null;
+    road = text;
+    st = rp.structure;
+    text = rp.text || text;
+  }
   const lc = String(st.level4LC || '');
   if (lc.length !== 10) return null;
   const level5 = String(st.level5 || '').trim();
@@ -35,7 +59,8 @@ export async function geocode(addr, key, jsonpImpl) {
     bjdongCd: lc.slice(5),
     bun, ji,
     pnu: `${lc}${san ? '2' : '1'}${bun}${ji}`,
-    text: r.refined?.text || addr,
+    text,
+    road,
     sido: st.level1 || '',
     sgg: st.level2 || '',
   };
@@ -70,7 +95,17 @@ export async function fetchSeptic(geo, fetchImpl = fetch) {
   try {
     const res = await fetchImpl(`${WORKER_URL}/septic?${qs}`);
     if (!res.ok) return { state: 'error', text: '오수정화시설 정보를 조회하지 못했습니다.' };
-    const items = JSON.parse(await res.text()).items || [];
+    const t = (s) => String(s ?? '').trim();
+    // 처리방식·용량이 모두 비어 있는 레코드는 의미 없음
+    const items = (JSON.parse(await res.text()).items || [])
+      .filter((i) => t(i.modeCdNm) || t(i.etcMode) || Number(i.capaPsper) > 0 || Number(i.capaLube) > 0);
+    if (items.length && items.every((i) => /하수/.test(t(i.modeCdNm) || t(i.etcMode)))) {
+      return {
+        state: 'sewer',
+        items,
+        text: `오수 처리: ${t(items[0].modeCdNm) || t(items[0].etcMode)} — 공공하수도(하수종말처리장)에 연결돼 있어 개별 정화조 용량 기준이 적용되지 않는 건물입니다(건축물대장 기준).`,
+      };
+    }
     if (!items.length) {
       return {
         state: 'none',
@@ -78,7 +113,7 @@ export async function fetchSeptic(geo, fetchImpl = fetch) {
       };
     }
     const parts = items.map((i) => [
-      i.modeCdNm || i.etcMode || '처리방식 미상',
+      t(i.modeCdNm) || t(i.etcMode) || '처리방식 미상',
       i.capaPsper ? `처리대상 ${Number(i.capaPsper).toLocaleString('ko-KR')}인` : null,
       i.capaLube ? `${i.capaLube}㎥` : null,
     ].filter(Boolean).join(' · '));

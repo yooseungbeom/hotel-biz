@@ -171,7 +171,7 @@ async function analyze() {
   ctx.geo = geo;
   $('listing-loc').hidden = false;
   ctx.eupMyeon = isEupMyeon(geo.text);
-  $('listing-addr-echo').textContent = `· ${geo.text}`;
+  $('listing-addr-echo').textContent = `· ${geo.road ? `${geo.road} → 지번 ` : ''}${geo.text}`;
 
   // 병렬: 토지이용계획 / 건축물대장 / 학교
   const [landuses, bldgRes] = await Promise.all([
