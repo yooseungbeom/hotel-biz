@@ -1,0 +1,5 @@
+name = "hotelbiz-proxy"
+main = "worker.mjs"
+compatibility_date = "2026-11-01"
+
+# 배포 전: npx wrangler secret put DATA_GO_KR_KEY
