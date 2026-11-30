@@ -31,7 +31,8 @@ export function deepLinks(name, sgg = '') {
     { label: '네이버', url: `https://search.naver.com/search.naver?query=${full}` }, // 통합검색은 전체 상호에 강함
     { label: '야놀자', url: `https://www.yanolja.com/search/${core}` }, // NOL 검색으로 자동 연결, 정확일치 성향이라 짧게
     { label: '여기어때', url: `https://www.yeogi.com/domestic-accommodations?keyword=${core}` },
-    { label: '트립닷컴', url: `https://kr.trip.com/hotels/list?searchWord=${core}` }, // 외국인에게 노출되는 가격 확인용
+    // 트립닷컴 제휴 추적 파라미터 (2026-11-30 승인, 첫 방문 콜드세션은 0건 → 검색버튼 재클릭)
+    { label: '트립닷컴', url: `https://kr.trip.com/hotels/list?searchWord=${core}&Allianceid=11548783&SID=337282177&trip_sub1=hotelbiz` },
   ];
 }
 

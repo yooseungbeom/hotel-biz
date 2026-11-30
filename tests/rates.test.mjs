@@ -11,6 +11,8 @@ test('deepLinks: 4개 사이트 — 네이버는 전체 상호, OTA는 핵심 �
   assert.ok(links[2].url.includes('yeogi.com/domestic-accommodations?keyword='));
   assert.ok(links[3].url.includes('kr.trip.com/hotels/list?searchWord=')); // 트립닷컴 (외국인 노출 가격)
   assert.ok(links[3].url.includes(encodeURIComponent('천안 뷰호텔')));
+  assert.ok(links[3].url.includes('Allianceid=11548783')); // 제휴 추적 (2026-11-30 승인)
+  assert.ok(links[3].url.includes('SID=337282177'));
 });
 
 test('brandCore: 첫 숙박 키워드까지 자르되 키워드로 시작하면 그대로', async () => {
