@@ -156,7 +156,13 @@
           <label>시설·권리금 등(원)<input type="number" id="c-capex" value="100000000" step="10000000" min="0" /></label>
         </div>
         <details id="calc-advanced" style="margin-top:12px">
-          <summary class="toggle">⚙️ 상세 설정 — 직예약 · 대출 · 세금 · 대실</summary>
+          <summary class="toggle">⚙️ 상세 설정 — 매입가 · 성수기 · 직예약 · 대출 · 세금 · 대실</summary>
+          <div class="klabel">매입(자가) 기준</div>
+          <div class="calc-grid">
+            <label>매입가(원) — 건물 매입 시<input type="number" id="c-buy" value="0" step="10000000" min="0" /></label>
+            <label>취득 부대비용(%) — 취득세 등<input type="number" id="c-acq" value="4.6" step="0.1" min="0" max="20" /></label>
+          </div>
+          <label class="check-row"><input type="checkbox" id="c-season" /> 성수기 반영 — 지역 분석에서 고른 지역의 월별 수요로 월 가동률을 조정</label>
           <div class="calc-grid" style="margin-top:10px">
             <label>직예약 비중(%)<input type="number" id="c-direct" value="0" min="0" max="100" /></label>
             <label>세율(%) — 소득세 등<input type="number" id="c-tax" value="0" min="0" max="60" /></label>
@@ -176,6 +182,8 @@
         <h2>💰 수익 계산 결과</h2>
         <div id="calc-hero"></div>
         <div id="calc-kpis"></div>
+        <div id="calc-purchase"></div>
+        <div id="calc-season"></div>
         <div id="calc-payback"></div>
       </div>
 

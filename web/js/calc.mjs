@@ -1,10 +1,11 @@
-import { profit, sensitivity, paybackSummary } from './profit-model.mjs';
+import { profit, sensitivity, paybackSummary, purchaseReturn, seasonalRevenue } from './profit-model.mjs';
+import { currentSeasonIndex } from './analysis.mjs';
 import { fmtPct, fmtEokManwon, fmtWon } from './format.mjs';
 import { readRates, deleteRate, mergeRates, summarizeRates, refFor, saveRef, readRefs, encodeShare, authorsOf } from './rates.mjs';
 
 const $ = (id) => document.getElementById(id);
-const inputs = ['rooms', 'adr', 'occ', 'fee', 'rent', 'labor', 'fixed', 'var', 'deposit', 'capex', 'direct', 'tax', 'loan', 'rate', 'duprice', 'ducount'];
-const ADV_INPUTS = ['direct', 'tax', 'loan', 'rate', 'duprice', 'ducount']; // 상세 설정 (기본 0)
+const inputs = ['rooms', 'adr', 'occ', 'fee', 'rent', 'labor', 'fixed', 'var', 'deposit', 'capex', 'direct', 'tax', 'loan', 'rate', 'duprice', 'ducount', 'buy', 'acq'];
+const ADV_INPUTS = ['direct', 'tax', 'loan', 'rate', 'duprice', 'ducount', 'buy']; // 상세 설정 (기본 0)
 
 function readParams() {
   const v = (id) => Number($(`c-${id}`).value) || 0;
@@ -25,6 +26,8 @@ function readParams() {
     loanRate: Math.max(0, v('rate')) / 100,
     dayUsePrice: v('duprice'),
     dayUseCount: Math.max(0, v('ducount')),
+    purchasePrice: v('buy'),
+    acqRate: Math.max(0, Number($('c-acq').value) || 0) / 100,
   };
 }
 
@@ -74,13 +77,59 @@ function render() {
     kpi('가동률 여유 폭', gapOcc == null ? '–' : `${gapOcc >= 0 ? '+' : ''}${gapOcc.toFixed(0)}%p`, gapOcc == null ? '' : sign(gapOcc)) +
     `</div>`;
 
+  renderPurchase(p);
+  renderSeasonal(p);
   renderPayback(r, p);
   renderSensitivity(p);
+}
+
+/** 매입(자가) 기준 수익률·회수기간 — 상세 설정에 매입가를 넣었을 때만 */
+function renderPurchase(p) {
+  const box = $('calc-purchase');
+  const pr = purchaseReturn(p);
+  if (!pr) { box.innerHTML = ''; return; }
+  const kpi = (l, v, cls = '') => `<div class="kpi"><div class="l">${l}</div><div class="v ${cls}">${v}</div></div>`;
+  const sgn = (x) => (x == null ? '' : x >= 0 ? 'pos' : 'neg');
+  box.innerHTML =
+    `<div class="klabel">매입 기준 (월세·보증금 없음)</div><div class="kpis">` +
+    kpi('총투자 (매입가+부대비용+시설비)', fmtEokManwon(pr.totalInvest)) +
+    kpi('취득 부대비용', fmtEokManwon(pr.acqCost)) +
+    kpi('월 순이익 (매입 시)', `${pr.monthlyNet < 0 ? '-' : ''}${fmtEokManwon(Math.abs(pr.monthlyNet))}`, sgn(pr.monthlyNet)) +
+    kpi('총투자 대비 연 수익률', fmtPct(pr.yieldOnInvest), sgn(pr.yieldOnInvest)) +
+    (p.loan > 0 ? kpi('자기자본 수익률', pr.equityYield == null ? '–' : fmtPct(pr.equityYield), sgn(pr.equityYield)) : '') +
+    kpi('투자 회수기간', pr.paybackYears == null ? '회수 불가 (적자)' : `${pr.paybackYears.toFixed(1)}년`, pr.paybackYears == null ? 'neg' : '') +
+    `</div>`;
+}
+
+/** 성수기 반영 월별 순익 — 지역 분석에서 고른 지역의 성수기 지수 사용 */
+function renderSeasonal(p) {
+  const box = $('calc-season');
+  if (!$('c-season').checked) { box.innerHTML = ''; return; }
+  const si = currentSeasonIndex();
+  if (!si?.index) {
+    box.innerHTML = '<p class="note">지역 분석 탭에서 지역을 고르면 그 지역의 성수기 지수로 계산합니다(방문자 자료가 있는 지역만).</p>';
+    return;
+  }
+  const s = seasonalRevenue(p, si.index);
+  const max = Math.max(...s.months.map((m) => Math.abs(m.net)), 1);
+  box.innerHTML =
+    `<div class="klabel">성수기 반영 월별 순이익 · ${si.scope}</div>` +
+    `<div class="season-bars">${s.months.map((m) => `
+      <div class="sb" title="${m.month}월 · 가동률 ${m.occ}% · 지수 ${m.index}">
+        <div class="bar ${m.net >= 0 ? 'pos' : 'neg'}" style="height:${Math.max(4, Math.round((Math.abs(m.net) / max) * 64))}px"></div>
+        <span class="m">${m.month}월</span><span class="o">${m.occ}%</span>
+      </div>`).join('')}</div>` +
+    `<div class="kpis" style="margin-top:8px">` +
+    `<div class="kpi"><div class="l">연 순이익 (성수기 반영)</div><div class="v ${s.annualNet >= 0 ? 'pos' : 'neg'}">${s.annualNet < 0 ? '-' : ''}${fmtEokManwon(Math.abs(s.annualNet))}</div></div>` +
+    `<div class="kpi"><div class="l">적자 나는 달</div><div class="v ${s.lossMonths ? 'neg' : 'pos'}">${s.lossMonths ? `${s.lossMonths}개월` : '없음'}</div></div>` +
+    `<div class="kpi"><div class="l">가장 나쁜 달 (${s.worst.month}월)</div><div class="v ${s.worst.net >= 0 ? 'pos' : 'neg'}">${s.worst.net < 0 ? '-' : ''}${fmtEokManwon(Math.abs(s.worst.net))}</div></div>` +
+    `</div><p class="note" style="margin:6px 0 0">월 가동률 = 입력 가동률 × 성수기 지수/100 (5~95%) — 방문자 변동이 가동률에 그대로 옮겨진다는 단순 가정입니다.</p>`;
 }
 
 /** 투자금(시설·권리금) 회수 예상: KPI + 누적 순이익 vs 투자금 그래프 */
 function renderPayback(r, p) {
   const box = $('calc-payback');
+  if (p.purchasePrice > 0) { box.innerHTML = ''; return; } // 매입 기준 회수기간은 renderPurchase가 표시
   const s = paybackSummary(r, p);
   const head = `<div class="klabel">투자금 회수 예상</div>`;
   if (s.state === 'no-invest') {
@@ -284,6 +333,7 @@ function loadRefInputs() {
 
 export function initCalc() {
   for (const id of inputs) $(`c-${id}`).addEventListener('input', render);
+  $('c-season').addEventListener('change', render);
   $('btn-ref-save').addEventListener('click', () => {
     const adr = Number($('ref-adr').value) || null;
     const occ = Number($('ref-occ').value) || null;
@@ -367,6 +417,7 @@ export function initCalc() {
 export function refreshCalcExtras() {
   renderRates();
   loadRefInputs();
+  render(); // 지역 분석에서 바뀐 지역의 성수기 지수 반영
 }
 
 /** 공유 링크(#calc=)로 받은 계산 조건 적용 (+ 동봉된 요금 기록 병합) */

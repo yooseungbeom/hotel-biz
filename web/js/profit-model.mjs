@@ -63,6 +63,47 @@ export function paybackSummary(r, p) {
   return { state: 'ok', years: r.paybackMonths / 12, cum5y: r.netAfterTax * 60, capex };
 }
 
+/**
+ * 매입(자가) 기준 수익 — purchasePrice가 있을 때만.
+ * 매입하면 월세·보증금이 없고, 취득세 등 부대비용(acqRate, 기본 4.6%)이 투자에 더해짐.
+ * 총투자 = 매입가 + 부대비용 + 시설비(capex). 대출 이자는 profit()의 loan/loanRate로 반영.
+ */
+export const DEFAULT_ACQ_RATE = 0.046; // 비주택(상업용) 취득세·지방교육세·농특세 합 4.6%
+export function purchaseReturn(p) {
+  const price = p.purchasePrice || 0;
+  if (price <= 0) return null;
+  const acqRate = p.acqRate ?? DEFAULT_ACQ_RATE;
+  const own = profit({ ...p, rent: 0, deposit: 0 });
+  const acqCost = Math.round(price * acqRate);
+  const totalInvest = price + acqCost + (p.capex || 0);
+  const equity = Math.max(0, totalInvest - (p.loan || 0));
+  const annual = own.netAfterTax * 12;
+  return {
+    monthlyNet: own.netAfterTax,
+    acqCost,
+    totalInvest,
+    equity,
+    yieldOnInvest: annual / totalInvest,
+    equityYield: equity > 0 ? annual / equity : null,
+    paybackYears: annual > 0 ? totalInvest / annual : null,
+  };
+}
+
+/** 성수기 반영 월별 순익 — 월 가동률 = 기본 가동률 × 지수/100 (5~95%) */
+export function seasonalRevenue(p, index) {
+  const months = index.map(({ month, index: idx }) => {
+    const occ = Math.min(95, Math.max(5, Math.round(p.occ * 100 * idx / 100)));
+    return { month, index: idx, occ, net: profit({ ...p, occ: occ / 100 }).netAfterTax };
+  });
+  return {
+    months,
+    annualNet: months.reduce((a, m) => a + m.net, 0),
+    flatAnnualNet: profit(p).netAfterTax * 12,
+    lossMonths: months.filter((m) => m.net < 0).length,
+    worst: months.reduce((a, m) => (m.net < a.net ? m : a), months[0]),
+  };
+}
+
 /** 민감도 그리드: 가동률(행) × ADR(열) → 월 순익 */
 export function sensitivity(p, occSteps, adrSteps) {
   return occSteps.map((occ) =>
