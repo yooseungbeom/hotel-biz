@@ -1,21 +1,24 @@
 // 매물 분석 조회 파이프라인 — 순수 로직 (fetchImpl 주입으로 테스트)
 import { WORKER_URL } from './proxy.mjs';
 
-// ── 지오코딩 (브이월드) ─────────────────────────────────────
-async function callGeocoder(addr, key, type, fetchImpl) {
+// ── 지오코딩 (브이월드, CORS 미지원 → JSONP) ────────────────
+async function callGeocoder(addr, key, type, jsonpImpl) {
   const url =
     'https://api.vworld.kr/req/address?service=address&request=getcoord&version=2.0' +
     `&crs=epsg:4326&refine=true&simple=false&format=json&type=${type}` +
     `&address=${encodeURIComponent(addr)}&key=${key}`;
-  const res = await fetchImpl(url);
-  const j = JSON.parse(await res.text());
-  return j?.response?.status === 'OK' ? j.response : null;
+  try {
+    const j = await jsonpImpl(url);
+    return j?.response?.status === 'OK' ? j.response : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 주소 → 좌표+대장코드. 실패 시 null(수동입력 폴백 신호) */
-export async function geocode(addr, key, fetchImpl = fetch) {
-  let r = await callGeocoder(addr, key, 'PARCEL', fetchImpl);
-  if (!r) r = await callGeocoder(addr, key, 'ROAD', fetchImpl);
+export async function geocode(addr, key, jsonpImpl) {
+  let r = await callGeocoder(addr, key, 'PARCEL', jsonpImpl);
+  if (!r) r = await callGeocoder(addr, key, 'ROAD', jsonpImpl);
   if (!r) return null;
   const st = r.refined?.structure || {};
   const lc = String(st.level4LC || '');
@@ -66,10 +69,20 @@ export async function fetchExpos(geo, fetchImpl = fetch) {
   return JSON.parse(await res.text()).items || [];
 }
 
-export async function fetchLanduse(pnu, fetchImpl = fetch) {
-  const res = await fetchImpl(`${WORKER_URL}/landuse?pnu=${pnu}`);
-  if (!res.ok) return null;
-  return JSON.parse(await res.text()).items || null;
+/** 토지이용계획(지역·지구) — 브이월드 국토정보 API를 JSONP로 직접 호출.
+ *  Worker 경유 시 브이월드가 Cloudflare 출발 요청을 거부해 502가 남. 키는 공개 전제라 클라이언트 호출 무방. */
+export async function fetchLanduse(pnu, key, jsonpImpl) {
+  const url =
+    `https://api.vworld.kr/ned/data/getLandUseAttr?key=${key}&pnu=${encodeURIComponent(pnu)}` +
+    `&format=json&numOfRows=100&domain=${typeof location !== 'undefined' ? location.hostname : ''}`;
+  try {
+    const data = await jsonpImpl(url);
+    let fields = data?.landUses?.field ?? [];
+    if (!Array.isArray(fields)) fields = [fields];
+    return fields.map((f) => ({ name: f.prposAreaDstrcCodeNm, code: f.prposAreaDstrcCode, rel: f.cnflcAtNm }));
+  } catch {
+    return null;
+  }
 }
 
 // ── 용도지역·학교·실거래 ────────────────────────────────────

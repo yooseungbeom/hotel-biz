@@ -1,5 +1,5 @@
 // 매물 분석 탭 — DOM 오케스트레이션 (로직은 listing-lib / permit)
-import { vworldKey, zoneAt } from './vworld.mjs';
+import { vworldKey, zoneAt, jsonp } from './vworld.mjs';
 import {
   geocode, fetchBldg, toPermitBldg, fetchExpos, fetchLanduse,
   zonesFrom, nearestSchoolM, tradesNear, onbidNear, isEupMyeon,
@@ -106,7 +106,7 @@ async function analyze() {
   const key = vworldKey();
   ctx = { zones: [], landuses: null, schoolDistM: null, eupMyeon: false, geo: null };
 
-  const geo = key ? await geocode(addr, key).catch(() => null) : null;
+  const geo = key ? await geocode(addr, key, jsonp) : null;
   if (!geo) {
     status(key ? '주소를 찾지 못했습니다 — 지번 주소로 다시 시도하거나 아래에 직접 입력하세요.'
                : '브이월드 키가 없는 환경입니다 — 아래에 건물 정보를 직접 입력하세요.');
@@ -120,7 +120,7 @@ async function analyze() {
 
   // 병렬: 토지이용계획 / 건축물대장 / 학교
   const [landuses, bldgRes] = await Promise.all([
-    fetchLanduse(geo.pnu).catch(() => null),
+    fetchLanduse(geo.pnu, key, jsonp),
     fetchBldg(geo).catch(() => null),
     schools ? null : loadJson('data/schools.json').then((j) => { schools = j?.items || []; }),
   ]);

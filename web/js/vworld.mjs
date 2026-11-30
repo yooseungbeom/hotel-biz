@@ -28,7 +28,7 @@ export function zoneTileUrl(key, domain) {
 const DATA_LAYERS = ['LT_C_UQ111', 'LT_C_UQ112', 'LT_C_UQ113', 'LT_C_UQ114'];
 let cbSeq = 0;
 
-function jsonp(url, timeoutMs = 8000) {
+export function jsonp(url, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
     const cb = `__vw_cb${cbSeq++}`;
     const s = document.createElement('script');

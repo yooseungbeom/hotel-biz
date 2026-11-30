@@ -2,20 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   geocode, fetchBldg, pickBldgRecord, toPermitBldg, nearestSchoolM,
-  tradesNear, isEupMyeon, zonesFrom,
+  tradesNear, isEupMyeon, zonesFrom, fetchLanduse,
 } from '../web/js/listing-lib.mjs';
 
-const geoResp = (over = {}) =>
-  new Response(JSON.stringify({
-    response: {
-      status: 'OK',
-      refined: {
-        text: '충청남도 천안시 동남구 신부동 12-3',
-        structure: { level1: '충청남도', level2: '천안시 동남구', level4L: '신부동', level4LC: '4413110300', level5: '12-3', detail: '', ...over.structure },
-      },
-      result: { point: { x: '127.152', y: '36.819' } },
+const geoResp = (over = {}) => ({
+  response: {
+    status: 'OK',
+    refined: {
+      text: '충청남도 천안시 동남구 신부동 12-3',
+      structure: { level1: '충청남도', level2: '천안시 동남구', level4L: '신부동', level4LC: '4413110300', level5: '12-3', detail: '', ...over.structure },
     },
-  }));
+    result: { point: { x: '127.152', y: '36.819' } },
+  },
+});
 
 test('geocode: 지번 좌표·법정동코드 분해·PNU 조립', async () => {
   const g = await geocode('천안시 동남구 신부동 12-3', 'KEY', async () => geoResp());
@@ -35,8 +34,23 @@ test('geocode: 산 지번은 필지구분 2', async () => {
 });
 
 test('geocode: NOT_FOUND면 null(수동입력 폴백 신호)', async () => {
-  const g = await geocode('없는주소', 'KEY', async () =>
-    new Response(JSON.stringify({ response: { status: 'NOT_FOUND' } })));
+  const g = await geocode('없는주소', 'KEY', async () => ({ response: { status: 'NOT_FOUND' } }));
+  assert.equal(g, null);
+});
+
+test('geocode: PARCEL 실패 시 ROAD로 재시도', async () => {
+  const types = [];
+  const g = await geocode('세종대로 110', 'KEY', async (url) => {
+    const t = url.match(/type=(\w+)/)[1];
+    types.push(t);
+    return t === 'ROAD' ? geoResp() : { response: { status: 'NOT_FOUND' } };
+  });
+  assert.deepEqual(types, ['PARCEL', 'ROAD']);
+  assert.equal(g.sigunguCd, '44131');
+});
+
+test('geocode: JSONP 타임아웃이면 null', async () => {
+  const g = await geocode('x', 'KEY', async () => { throw new Error('timeout'); });
   assert.equal(g, null);
 });
 
@@ -95,6 +109,25 @@ test('isEupMyeon: 읍·면 판별', () => {
   assert.equal(isEupMyeon('충남 천안시 동남구 성남면 용원리 672'), true);
   assert.equal(isEupMyeon('충남 천안시 동남구 신부동 12-3'), false);
   assert.equal(isEupMyeon('강원 양양군 서면 오색리 1'), true);
+});
+
+test('fetchLanduse: 브이월드 JSONP 응답을 {name,code,rel}로 변환', async () => {
+  let calledUrl = '';
+  const jsonpImpl = async (url) => {
+    calledUrl = url;
+    return { landUses: { field: [
+      { prposAreaDstrcCodeNm: '일반상업지역', prposAreaDstrcCode: 'UQA220', cnflcAtNm: '포함' },
+    ] } };
+  };
+  const items = await fetchLanduse('4413110300104620001', 'KEY', jsonpImpl);
+  assert.match(calledUrl, /ned\/data\/getLandUseAttr/);
+  assert.match(calledUrl, /pnu=4413110300104620001/);
+  assert.deepEqual(items, [{ name: '일반상업지역', code: 'UQA220', rel: '포함' }]);
+});
+
+test('fetchLanduse: 실패하면 null', async () => {
+  const items = await fetchLanduse('x', 'KEY', async () => { throw new Error('timeout'); });
+  assert.equal(items, null);
 });
 
 test('zonesFrom: 토지이용계획에서 국계법 용도지역만 추출', () => {
