@@ -2,7 +2,7 @@
 // 인증키는 도메인에 바인딩됨: www.vworld.kr 로그인 → 오픈API → 인증키 발급(사용 URL 등록)
 // 키가 비어 있으면 지도에서 용도지역 토글 시 안내만 표시된다.
 export const VWORLD_KEYS = {
-  'yooseungbeom.github.io': '',
+  'yooseungbeom.github.io': '2DAE8072-65BE-48FB-BB10-9024ED291767', // 개발키, 만료 2027-05-30
   localhost: '',
   '127.0.0.1': '',
 };
