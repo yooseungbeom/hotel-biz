@@ -24,6 +24,16 @@ export const ZONE_OPTIONS = [
 
 export const zoneLayersFor = (id) => (ZONE_OPTIONS.find((o) => o.id === id) || ZONE_OPTIONS[0]).layers;
 
+/** 범례 문구 — 지금 지도에 실제로 그려지는 용도지역 범위 */
+export function zoneLegendScope(id) {
+  if (id === 'urban') return '도시지역(주거·상업·공업·녹지)만 표시 중';
+  const o = ZONE_OPTIONS.find((x) => x.id === id);
+  if (!o || o.id === 'all') return '도시지역 4종 + 관리·농림·자연환경보전 표시 중';
+  return `${o.label}만 표시 중`;
+}
+/** 주거·상업·공업·녹지 색 견본은 도시지역이 그려질 때만 의미 있음 */
+export const zoneShowsUrbanSwatches = (id) => id === 'all' || id === 'urban' || !ZONE_OPTIONS.some((o) => o.id === id);
+
 export function zoneTileUrl(key, domain, layers = ZONE_LAYERS) {
   return (
     'https://api.vworld.kr/req/wms?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0' +

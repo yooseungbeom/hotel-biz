@@ -103,6 +103,7 @@ export async function fetchSeptic(geo, fetchImpl = fetch) {
       return {
         state: 'sewer',
         items,
+        label: t(items[0].modeCdNm) || t(items[0].etcMode),
         text: `오수 처리: ${t(items[0].modeCdNm) || t(items[0].etcMode)} — 공공하수도(하수종말처리장)에 연결돼 있어 개별 정화조 용량 기준이 적용되지 않는 건물입니다(건축물대장 기준).`,
       };
     }
@@ -117,7 +118,13 @@ export async function fetchSeptic(geo, fetchImpl = fetch) {
       i.capaPsper ? `처리대상 ${Number(i.capaPsper).toLocaleString('ko-KR')}인` : null,
       i.capaLube ? `${i.capaLube}㎥` : null,
     ].filter(Boolean).join(' · '));
-    return { state: 'has', items, text: `오수정화시설: ${parts.join(' / ')} — 숙박 용도 기준 처리용량 충족 여부는 지자체 환경부서에 확인하세요.` };
+    return {
+      state: 'has',
+      items,
+      label: t(items[0].modeCdNm) || t(items[0].etcMode) || '처리방식 미상',
+      capaPsper: items.reduce((a, i) => a + (Number(i.capaPsper) || 0), 0) || null,
+      text: `오수정화시설: ${parts.join(' / ')} — 숙박 용도 기준 처리용량 충족 여부는 지자체 환경부서에 확인하세요.`,
+    };
   } catch {
     return { state: 'error', text: '오수정화시설 정보를 조회하지 못했습니다.' };
   }

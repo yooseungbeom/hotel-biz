@@ -3,7 +3,7 @@
 import { loadCore, loadMapIndex, loadMapSido } from './data.mjs';
 import { STATUS_MODES, statusPass, bubbleCount, modeFrom } from './map-filter.mjs';
 import { CATS, catLabel } from './format.mjs';
-import { vworldKey, zoneTileUrl, zoneAt, ZONE_OPTIONS, zoneLayersFor } from './vworld.mjs';
+import { vworldKey, zoneTileUrl, zoneAt, ZONE_OPTIONS, zoneLayersFor, zoneLegendScope, zoneShowsUrbanSwatches } from './vworld.mjs';
 import { deepLinks } from './rates.mjs';
 import { loadMapLibre, baseStyle } from './maplibre-loader.mjs';
 
@@ -227,12 +227,14 @@ function updateLoadNote() {
 }
 
 // ── 용도지역 오버레이 (브이월드 WMS) ────────────────────────
-const ZONE_LEGEND_HTML =
+const URBAN_SWATCHES =
   '<span class="key"><span class="swatch" style="background:#f6e27a"></span>주거</span>' +
   '<span class="key"><span class="swatch" style="background:#f2a0c0"></span>상업</span>' +
   '<span class="key"><span class="swatch" style="background:#b7a6d6"></span>공업</span>' +
-  '<span class="key"><span class="swatch" style="background:#bfe3b0"></span>녹지</span>' +
-  '<span class="key">관리·농림·자연환경보전 포함</span>' +
+  '<span class="key"><span class="swatch" style="background:#bfe3b0"></span>녹지</span>';
+const zoneLegendHtml = (id) =>
+  (zoneShowsUrbanSwatches(id) ? URBAN_SWATCHES : '') +
+  `<span class="key">${zoneLegendScope(id)}</span>` +
   '<span class="key" style="margin-left:auto">점 없는 곳 클릭 = 지점 용도지역 조회 · 출처 브이월드</span>';
 
 function setZone(on) {
@@ -240,7 +242,7 @@ function setZone(on) {
   const btn = document.getElementById('map-zone');
   const key = vworldKey();
   if (on && !key) {
-    legend.innerHTML = '브이월드 인증키가 아직 설정되지 않았습니다 (web/js/vworld.mjs의 VWORLD_KEYS). 키 발급 후 사용할 수 있어요.';
+    legend.innerHTML = `이 주소(${location.hostname})에서는 브이월드 키를 쓸 수 없어요 — 키가 yooseungbeom.github.io 전용이라 그 사이트에서 용도지역을 볼 수 있습니다.`;
     legend.hidden = false;
     btn.setAttribute('aria-pressed', 'false');
     state.zone = false;
@@ -248,7 +250,7 @@ function setZone(on) {
   }
   state.zone = on;
   btn.setAttribute('aria-pressed', on);
-  legend.innerHTML = ZONE_LEGEND_HTML;
+  legend.innerHTML = zoneLegendHtml(state.zoneSel);
   legend.hidden = !on;
   const sel = document.getElementById('map-zone-sel');
   if (sel) sel.disabled = !on;

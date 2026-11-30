@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { zoneTileUrl, vworldKey, ZONE_LAYERS, ZONE_OPTIONS, zoneLayersFor } from '../web/js/vworld.mjs';
+import { zoneTileUrl, vworldKey, ZONE_LAYERS, ZONE_OPTIONS, zoneLayersFor, zoneLegendScope, zoneShowsUrbanSwatches } from '../web/js/vworld.mjs';
 
 test('zoneTileUrl: 필수 WMS 파라미터와 bbox 토큰 포함', () => {
   const u = zoneTileUrl('TESTKEY', 'example.test');
@@ -27,6 +27,14 @@ test('zoneTileUrl: 선택한 레이어만 요청', () => {
 test('zoneLayersFor: 모르는 선택값은 전체', () => {
   assert.equal(zoneLayersFor('x'), ZONE_LAYERS);
   assert.equal(zoneLayersFor('nature'), 'lt_c_uq114');
+});
+
+test('zoneLegendScope: 선택한 용도지역 범위를 사실대로 표기', () => {
+  assert.equal(zoneLegendScope('all'), '도시지역 4종 + 관리·농림·자연환경보전 표시 중');
+  assert.equal(zoneLegendScope('urban'), '도시지역(주거·상업·공업·녹지)만 표시 중');
+  assert.equal(zoneLegendScope('nature'), '자연환경보전지역만 표시 중');
+  assert.equal(zoneShowsUrbanSwatches('mgmt'), false);
+  assert.equal(zoneShowsUrbanSwatches('urban'), true);
 });
 
 test('vworldKey: 미등록 호스트는 null', () => {

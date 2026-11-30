@@ -205,8 +205,18 @@ export function judgePermits(input) {
     }
 
     if (bldg.violation) acc.block('위반건축물', 'cond', '위반건축물 표기 — 해소 전에는 영업신고가 제한될 수 있습니다.');
-    const checks = [...BIZ_CHECKS[biz]];
+    let checks = [...BIZ_CHECKS[biz]];
     if (kind && bldg.mainUse.includes('숙박')) checks.unshift(SUCCESSION_CHECK);
+    // 건축물대장 오수정화시설 조회 결과로 정화조 항목을 사실에 맞게 조정
+    const sep = input.septic;
+    if (sep?.state === 'sewer') {
+      checks = checks.filter((c) => !c.includes('정화조'));
+      acc.note(`오수 처리: ${sep.label} — 공공하수도에 연결된 건물이라 개별 정화조 용량 기준이 적용되지 않습니다(건축물대장).`);
+    } else if (sep?.state === 'has') {
+      checks = checks.map((c) => (c.includes('정화조')
+        ? `정화조(${sep.label}${sep.capaPsper ? ` · 처리대상 ${sep.capaPsper}인` : ''}, 건축물대장)가 숙박 용도 기준 처리용량을 충족하는지 — 지자체 환경부서`
+        : c));
+    }
     return { biz, label, verdict: acc.v, reasons: acc.reasons, blockers: acc.blockers, checks };
   });
 }

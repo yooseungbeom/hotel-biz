@@ -161,6 +161,8 @@ test('fetchSeptic: Worker /septic 결과를 요약', async () => {
     async (url) => { called = url; return new Response(JSON.stringify({ items: [{ modeCdNm: '접촉폭기방법', capaPsper: 120 }] })); });
   assert.match(called, /\/septic\?/);
   assert.equal(r.state, 'has');
+  assert.equal(r.label, '접촉폭기방법');
+  assert.equal(r.capaPsper, 120);
   assert.ok(r.text.includes('접촉폭기방법'));
   assert.ok(r.text.includes('120인'));
 });
@@ -172,6 +174,7 @@ test('fetchSeptic: 하수종말처리장 연결이면 정화조 불필요로 안
       { modeCdNm: ' ', capaPsper: 0, capaLube: 0 },
     ] })));
   assert.equal(r.state, 'sewer');
+  assert.equal(r.label, '하수종말처리장연결');
   assert.ok(r.text.includes('공공하수도'));
   assert.ok(!r.text.includes('처리용량 충족'));
 });

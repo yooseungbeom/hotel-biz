@@ -103,9 +103,10 @@ function basisHtml(v) {
 let lastVerdicts = null;
 
 function judgeAndRender(bldg, unitArea, unitUse = null) {
+  ctx.lastJudge = { bldg, unitArea, unitUse };
   lastVerdicts = judgePermits({
     zones: ctx.zones, landuses: ctx.landuses, schoolDistM: ctx.schoolDistM,
-    bldg, unitArea, unitUse, isEupMyeon: ctx.eupMyeon,
+    bldg, unitArea, unitUse, isEupMyeon: ctx.eupMyeon, septic: ctx.septic,
   });
   renderVerdicts(filterVerdicts(lastVerdicts, $('listing-biz').value));
 }
@@ -139,6 +140,10 @@ async function renderSeptic() {
   if (seq !== septicSeq) return;
   el.className = `lst-septic ${r.state}`;
   el.textContent = `🚽 ${r.text}`;
+  // 정화조 사실을 판단 근거(확인된 사항·직접 확인할 항목)에도 반영
+  ctx.septic = r.state === 'sewer' || r.state === 'has' ? r : null;
+  const lj = ctx.lastJudge;
+  if (ctx.septic && lj?.bldg) judgeAndRender(lj.bldg, lj.unitArea, lj.unitUse);
 }
 
 function useRecord(rec) {
@@ -216,14 +221,17 @@ async function analyze() {
       const near = tradesNear(t.items, geo.sigunguCd, 10);
       if (near.list.length) {
         $('trades-hint').textContent = `· ${sggLabel}`;
-        const amounts = near.list.map((x) => x.amountManwon).filter(Boolean);
-        // ㎡당가 환산: 건물 통거래로 확인된('일반') 거래만 — 집합(호 단위) 거래·유형 미상 거래는 제외
-        const whole = tradesNear(t.items.filter((x) => x.buildingType === '일반'), geo.sigunguCd, Infinity).list;
+        // ㎡당가는 건물 통거래로 확인된('일반') 거래만 — 집합(객실 단위 분양) 거래는 면적이 작아 ㎡당가가 수배로 튐
+        const allHere = tradesNear(t.items, geo.sigunguCd, Infinity).list;
+        const wholeNear = tradesNear(t.items.filter((x) => x.buildingType === '일반'), geo.sigunguCd, Infinity);
+        const whole = wholeNear.list;
+        const unitCnt = allHere.filter((x) => x.buildingType === '집합').length;
+        const unknownCnt = allHere.length - whole.length - unitCnt;
         const fair = fairPriceRange(whole, ctx.totArea);
         $('trades-kpis').innerHTML = [
-          ['최근 거래', `${near.list.length}건`],
-          ['㎡당 중앙값', near.medianUnitPrice ? fmtEokManwon(near.medianUnitPrice * 10000) : '–'],
-          ['최근 거래가', amounts.length ? fmtEokManwon(amounts[0] * 10000) : '–'],
+          ['건물 통거래', `${whole.length}건`],
+          ['객실 단위(집합) 거래', `${unitCnt}건${unknownCnt ? ` · 유형 미상 ${unknownCnt}건` : ''}`],
+          ['통거래 ㎡당 중앙값', wholeNear.medianUnitPrice ? fmtEokManwon(wholeNear.medianUnitPrice * 10000) : '통거래 없음 — 비교 불가'],
         ].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('') +
           (fair ? `<div class="kpi fair"><div class="l">주변 실거래 ㎡당가 × 이 건물 연면적 환산 · 같은 시군구 건물 통거래 ${fair.n}건</div>` +
             `<div class="v">${fmtEokManwon(fair.mid * 10000)}</div>` +
@@ -231,8 +239,9 @@ async function analyze() {
             `<p class="basis-note">ℹ️ <b>근거</b>: 국토교통부 상업업무용 부동산 매매 실거래가 — ${esc(sggLabel)} 숙박시설 건물 통거래 ${fair.n}건(계약 ${(fair.from || '').replace('-', '.')} ~ ${(fair.to || '').replace('-', '.')}, 해제 거래·호 단위 거래 제외)의 ㎡당 가격 분포 × 건축물대장 연면적 ${ctx.totArea.toLocaleString('ko-KR')}㎡.<br>` +
             `<b>가정</b>: 같은 시군구 숙박 건물은 ㎡당 가격이 비슷하다고 보고 환산 — 토지 면적·입지·노후도·영업 상태 차이는 반영되지 않은 <b>환산값</b>입니다.</p></div>` : '');
         $('trades-table').innerHTML =
-          '<tr><th>계약</th><th>소재지</th><th class="num">건물면적</th><th class="num">거래금액</th><th class="num">㎡당</th></tr>' +
-          near.list.map((x) => `<tr><td>${x.ym.replace('-', '.')}</td><td>${esc(x.dong)}</td><td class="num">${x.buildingArea != null ? `${x.buildingArea.toLocaleString('ko-KR')}㎡` : '–'}</td><td class="num">${fmtEokManwon(x.amountManwon * 10000)}</td><td class="num">${x.unitPrice ? fmtEokManwon(x.unitPrice * 10000) : '–'}</td></tr>`).join('');
+          '<tr><th>계약</th><th>유형</th><th>소재지</th><th class="num">건물면적</th><th class="num">거래금액</th><th class="num">㎡당</th></tr>' +
+          near.list.map((x) => `<tr><td>${x.ym.replace('-', '.')}</td><td>${x.buildingType === '일반' ? '건물 통거래' : x.buildingType === '집합' ? '객실 단위' : '미상'}</td><td>${esc(x.dong)}</td><td class="num">${x.buildingArea != null ? `${x.buildingArea.toLocaleString('ko-KR')}㎡` : '–'}</td><td class="num">${fmtEokManwon(x.amountManwon * 10000)}</td><td class="num">${x.unitPrice ? fmtEokManwon(x.unitPrice * 10000) : '–'}</td></tr>`).join('') +
+          (whole.length ? '' : `<tr><td colspan="6" class="note">이 시군구엔 숙박 <b>건물 통거래</b>가 아직 없습니다 — 위 거래는 리조트·분양형 숙박의 객실 단위 거래라 건물 매입가 비교에 쓰지 않습니다.</td></tr>`);
         const yms = [...new Set(t.items.map((x) => x.ym))].sort();
         const latest = yms[yms.length - 1];
         $('trades-source').innerHTML = 'ℹ️ <b>출처</b>: 국토교통부 상업업무용 부동산 매매 실거래가(신고 기준, 해제 거래 제외) · 용도 "숙박"만 · 지번 일부는 원자료에서 가려져 있음<br>' +

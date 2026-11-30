@@ -267,6 +267,22 @@ test('checks: 호스텔은 등록기준(욕실·외국어 안내), 민박은 실
   assert.ok(by(all, 'ruralstay').checks.some((c) => c.includes('실거주')));
 });
 
+test('checks: 공공하수도 연결 건물이면 정화조 확인 항목 대신 확인된 사항으로', () => {
+  const v = by(judgePermits({ ...base, septic: { state: 'sewer', label: '하수종말처리장연결' } }), 'hostel');
+  assert.ok(!v.checks.some((c) => c.includes('정화조')));
+  assert.ok(v.reasons.some((r) => r.includes('공공하수도') && r.includes('하수종말처리장연결')));
+});
+
+test('checks: 정화조 기록이 있으면 처리 인원을 넣어 구체화', () => {
+  const v = by(judgePermits({ ...base, septic: { state: 'has', capaPsper: 50, label: '부패탱크방법' } }), 'motel');
+  assert.ok(v.checks.some((c) => c.includes('부패탱크방법') && c.includes('50인')));
+});
+
+test('checks: 정화조 정보 없으면 기존 일반 확인 항목 유지', () => {
+  const v = by(judgePermits(base), 'motel');
+  assert.ok(v.checks.some((c) => c.startsWith('정화조(개인하수처리시설) 용량')));
+});
+
 test('checks: 기존 숙박시설이면 영업 승계 서류 확인 항목 추가', () => {
   const v = by(judgePermits(base), 'motel');
   assert.ok(v.checks.some((c) => c.includes('승계')));
