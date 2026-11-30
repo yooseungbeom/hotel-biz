@@ -86,7 +86,18 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
   }
 
   if (url.pathname === '/landuse') {
-    return json({ error: 'not_implemented' }, 501, allow); // Task 2 probe 후 구현
+    const pnu = q.get('pnu');
+    if (!pnu) return json({ error: 'bad_request', missing: 'pnu' }, 400, allow);
+    // 브이월드 국토정보 API — 키가 공개 전제(도메인 바인딩)라 secret 아님 (2026-11-30 probe로 검증)
+    const VWORLD_KEY = '2DAE8072-65BE-48FB-BB10-9024ED291767';
+    const vurl = `https://api.vworld.kr/ned/data/getLandUseAttr?key=${VWORLD_KEY}&pnu=${encodeURIComponent(pnu)}&format=json&numOfRows=100&domain=yooseungbeom.github.io`;
+    const res = await fetchImpl(vurl);
+    let data;
+    try { data = JSON.parse(await res.text()); } catch { return json({ error: 'upstream', detail: 'parse' }, 502, allow); }
+    let fields = data?.landUses?.field ?? [];
+    if (!Array.isArray(fields)) fields = [fields];
+    const items = fields.map((f) => ({ name: f.prposAreaDstrcCodeNm, code: f.prposAreaDstrcCode, rel: f.cnflcAtNm }));
+    return json({ items }, 200, allow);
   }
 
   return json({ error: 'not_found' }, 404, allow);

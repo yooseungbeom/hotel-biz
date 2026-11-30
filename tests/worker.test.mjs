@@ -89,9 +89,29 @@ test('worker: /expos는 전유 레코드만 반환', async () => {
   assert.equal(body.items[0].hoNm, '202호');
 });
 
-test('worker: /landuse는 아직 501', async () => {
-  const res = await handleRequest(req('/landuse?pnu=4413110100100120003'), ENV, async () => hubJson([]));
-  assert.equal(res.status, 501);
+test('worker: /landuse는 브이월드 응답을 {name,code,rel}로 추림', async () => {
+  const vw = {
+    landUses: {
+      field: [
+        { prposAreaDstrcCodeNm: '제2종일반주거지역', prposAreaDstrcCode: 'UQA122', cnflcAtNm: '포함', manageNo: 'x' },
+        { prposAreaDstrcCodeNm: '상대보호구역', prposAreaDstrcCode: 'UE', cnflcAtNm: '포함' },
+      ],
+    },
+  };
+  const fetchImpl = async (url) => {
+    assert.match(String(url), /getLandUseAttr/);
+    assert.match(String(url), /pnu=4413110100100120003/);
+    return new Response(JSON.stringify(vw), { status: 200 });
+  };
+  const res = await handleRequest(req('/landuse?pnu=4413110100100120003'), ENV, fetchImpl);
+  const body = await res.json();
+  assert.equal(body.items.length, 2);
+  assert.deepEqual(body.items[0], { name: '제2종일반주거지역', code: 'UQA122', rel: '포함' });
+});
+
+test('worker: /landuse pnu 누락은 400', async () => {
+  const res = await handleRequest(req('/landuse'), ENV, async () => new Response('{}'));
+  assert.equal(res.status, 400);
 });
 
 test('worker: OPTIONS 프리플라이트는 204 + 허용 헤더', async () => {
