@@ -18,6 +18,7 @@ const SHELL = [
   'js/rates.mjs',
   'js/signals.mjs',
   'js/vworld.mjs',
+  'js/map-filter.mjs',
   'js/permit.mjs',
   'js/listing.mjs',
   'js/listing-lib.mjs',

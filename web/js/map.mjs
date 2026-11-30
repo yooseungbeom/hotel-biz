@@ -1,6 +1,7 @@
 // 지도: MapLibre GL (CDN, 탭 첫 진입 시 지연 로드) + OSM 래스터 타일
 // 로딩 전략: 경량 인덱스로 즉시 표시(낮은 줌=시군구 버블) → 시도별 포인트를 화면 지역 우선 배경 로딩
-import { loadCore, loadMapIndex, loadMapSido, sumBy } from './data.mjs';
+import { loadCore, loadMapIndex, loadMapSido } from './data.mjs';
+import { STATUS_MODES, statusPass, bubbleCount, modeFrom } from './map-filter.mjs';
 import { CATS, catLabel } from './format.mjs';
 import { vworldKey, zoneTileUrl, zoneAt } from './vworld.mjs';
 import { deepLinks } from './rates.mjs';
@@ -9,7 +10,7 @@ const MAPLIBRE_VER = '4.7.1';
 const DETAIL_ZOOM = 8.5; // 이 줌 이상 = 개별 점·클러스터, 미만 = 시군구 버블
 let map = null;
 let loaded = false;
-const state = { cats: new Set(CATS.map((c) => c.id).filter((c) => c !== 'other')), showClosed: false, zone: false };
+const state = { cats: new Set(CATS.map((c) => c.id).filter((c) => c !== 'other')), status: 'open', zone: false };
 
 let allFeatures = []; // 로드된 시도들의 포인트 (누적)
 let placeIdx = []; // 업소명 검색 색인 (누적)
@@ -187,7 +188,7 @@ function filtered() {
   return {
     type: 'FeatureCollection',
     features: allFeatures.filter(
-      (f) => state.cats.has(f.properties.cat) && (state.showClosed || f.properties.status === 'open'),
+      (f) => state.cats.has(f.properties.cat) && statusPass(f.properties.status, state.status),
     ),
   };
 }
@@ -199,8 +200,7 @@ function bubbleData() {
     for (const bub of sggBubbles) {
       const agg = regionsAgg.sgg?.[`${bub.sido}|${bub.sgg}`];
       if (!agg) continue;
-      let c = sumBy(agg.open, cats);
-      if (state.showClosed) c += sumBy(agg.closed, cats);
+      const c = bubbleCount(agg, cats, state.status);
       if (c > 0) {
         feats.push({
           type: 'Feature',
@@ -211,6 +211,19 @@ function bubbleData() {
     }
   }
   return { type: 'FeatureCollection', features: feats };
+}
+
+/** '폐업 포함' 칩(on/off) + 선택 박스 값 → 필터 모드 */
+function setStatus(includeClosed, selValue = 'all') {
+  state.status = modeFrom(includeClosed, selValue);
+  const closedBtn = document.getElementById('map-show-closed');
+  const sel = document.getElementById('map-status');
+  if (closedBtn) closedBtn.setAttribute('aria-pressed', includeClosed);
+  if (sel) {
+    sel.disabled = !includeClosed;
+    sel.value = includeClosed ? state.status : 'all';
+  }
+  refresh();
 }
 
 function refresh() {
@@ -281,11 +294,7 @@ function initSearch() {
     } else {
       const f = e.feature;
       input.value = f.properties.name;
-      if (f.properties.status !== 'open' && !state.showClosed) {
-        state.showClosed = true;
-        document.getElementById('map-show-closed').setAttribute('aria-pressed', 'true');
-        refresh();
-      }
+      if (!statusPass(f.properties.status, state.status)) setStatus(true, 'all');
       map?.flyTo({ center: f.geometry.coordinates, zoom: 15.5, duration: 1200 });
       if (window.maplibregl && map) {
         new maplibregl.Popup({ offset: 10, closeOnClick: false, focusAfterOpen: false })
@@ -365,11 +374,11 @@ export async function initMapView() {
     chipBox.appendChild(b);
   }
   const closedBtn = document.getElementById('map-show-closed');
-  closedBtn.addEventListener('click', () => {
-    state.showClosed = !state.showClosed;
-    closedBtn.setAttribute('aria-pressed', state.showClosed);
-    refresh();
-  });
+  const statusSel = document.getElementById('map-status');
+  statusSel.innerHTML = STATUS_MODES.map((m) => `<option value="${m.id}">${m.label}</option>`).join('');
+  closedBtn.addEventListener('click', () => setStatus(closedBtn.getAttribute('aria-pressed') !== 'true', 'all'));
+  statusSel.addEventListener('change', () => setStatus(true, statusSel.value));
+  setStatus(false);
   document.getElementById('map-zone').addEventListener('click', () => setZone(!state.zone));
 
   const [index, core] = await Promise.all([loadMapIndex(), loadCore(), loadMapLibre()]).catch((e) => {
