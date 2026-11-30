@@ -225,12 +225,15 @@ async function analyze() {
           ['㎡당 중앙값', near.medianUnitPrice ? fmtEokManwon(near.medianUnitPrice * 10000) : '–'],
           ['최근 거래가', amounts.length ? fmtEokManwon(amounts[0] * 10000) : '–'],
         ].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('') +
-          (fair ? `<div class="kpi fair"><div class="l">적정 매입가 추정 · 연면적 ${ctx.totArea.toLocaleString('ko-KR')}㎡ × 건물 통거래 ${fair.n}건의 ㎡당가</div>` +
+          (fair ? `<div class="kpi fair"><div class="l">주변 실거래 ㎡당가 × 이 건물 연면적 환산 · 같은 시군구 건물 통거래 ${fair.n}건</div>` +
             `<div class="v">${fmtEokManwon(fair.mid * 10000)}</div>` +
-            `<div class="range">범위 ${fmtEokManwon(fair.low * 10000)} ~ ${fmtEokManwon(fair.high * 10000)} (하위 25% ~ 상위 25%)</div></div>` : '');
+            `<div class="range">범위 ${fmtEokManwon(fair.low * 10000)} ~ ${fmtEokManwon(fair.high * 10000)} (하위 25% ~ 상위 25%)</div>` +
+            `<p class="basis-note">ℹ️ <b>근거</b>: 국토교통부 상업업무용 부동산 매매 실거래가 — ${esc(sggLabel)} 숙박시설 건물 통거래 ${fair.n}건(계약 ${(fair.from || '').replace('-', '.')} ~ ${(fair.to || '').replace('-', '.')}, 해제 거래·호 단위 거래 제외)의 ㎡당 가격 분포 × 건축물대장 연면적 ${ctx.totArea.toLocaleString('ko-KR')}㎡.<br>` +
+            `<b>가정</b>: 같은 시군구 숙박 건물은 ㎡당 가격이 비슷하다고 보고 환산 — 토지 면적·입지·노후도·영업 상태 차이는 반영되지 않은 <b>환산값</b>입니다.</p></div>` : '');
         $('trades-table').innerHTML =
           '<tr><th>계약</th><th>소재지</th><th class="num">건물면적</th><th class="num">거래금액</th><th class="num">㎡당</th></tr>' +
           near.list.map((x) => `<tr><td>${x.ym.replace('-', '.')}</td><td>${esc(x.dong)}</td><td class="num">${x.buildingArea != null ? `${x.buildingArea.toLocaleString('ko-KR')}㎡` : '–'}</td><td class="num">${fmtEokManwon(x.amountManwon * 10000)}</td><td class="num">${x.unitPrice ? fmtEokManwon(x.unitPrice * 10000) : '–'}</td></tr>`).join('');
+        $('trades-source').innerHTML = 'ℹ️ <b>출처</b>: 국토교통부 상업업무용 부동산 매매 실거래가(신고 기준, 해제 거래 제외) · 용도 "숙박"만 · 지번 일부는 원자료에서 가려져 있음';
         $('listing-trades').hidden = false;
       }
     }

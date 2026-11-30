@@ -23,8 +23,16 @@ test('zoneRule: 일반상업 — 일반·생활숙박은 주거지역 이격 조
   assert.deepEqual(zoneRule('일반상업지역'), { general: 'cond', living: 'cond', tourist: 'ok' });
 });
 
-test('zoneRule: 준주거 — 일반숙박 no, 생활숙박·관광숙박 cond', () => {
-  assert.deepEqual(zoneRule('준주거지역'), { general: 'no', living: 'cond', tourist: 'cond' });
+test('zoneRule: 준주거 — 숙박시설 전부 불가, 생활숙박만 이격 조건 예외(별표7 제1호다목)', () => {
+  assert.deepEqual(zoneRule('준주거지역'), { general: 'no', living: 'cond', tourist: 'no' });
+});
+
+test('zoneRule: 유통상업 — 일반·생활숙박은 주거지역 이격 조건부, 관광숙박은 금지 목록에 없음(별표11)', () => {
+  assert.deepEqual(zoneRule('유통상업지역'), { general: 'cond', living: 'cond', tourist: 'ok' });
+});
+
+test('zoneRule: 준공업 — 숙박시설 불가(별표14)', () => {
+  assert.deepEqual(zoneRule('준공업지역'), { general: 'no', living: 'no', tourist: 'no' });
 });
 
 test('zoneRule: 자연녹지 — 관광숙박만 관광지 조례 cond', () => {

@@ -162,6 +162,13 @@ test('fairPriceRange: 연면적 × 주변 실거래 ㎡당가 사분위(25·50·
   assert.equal(r.high, 400 * 1000);
 });
 
+test('fairPriceRange: 근거로 쓴 거래 기간(가장 이른·늦은 계약월)을 함께 반환', () => {
+  const list = [['2025-03', 100], ['2026-10', 200], ['2025-11', 300]].map(([ym, u]) => ({ ym, unitPrice: u }));
+  const r = fairPriceRange(list, 10);
+  assert.equal(r.from, '2025-03');
+  assert.equal(r.to, '2026-10');
+});
+
 test('fairPriceRange: 거래 3건 미만·면적 없음이면 null', () => {
   assert.equal(fairPriceRange([{ unitPrice: 100 }, { unitPrice: 200 }], 1000), null);
   assert.equal(fairPriceRange([100, 200, 300].map((u) => ({ unitPrice: u })), null), null);

@@ -28,6 +28,7 @@ function readParams() {
     dayUseCount: Math.max(0, v('ducount')),
     purchasePrice: v('buy'),
     acqRate: Math.max(0, Number($('c-acq').value) || 0) / 100,
+    vatIncluded: $('c-vat').checked,
   };
 }
 
@@ -63,7 +64,8 @@ function render() {
     `<div class="klabel">월간 손익</div><div class="kpis">` +
     money('숙박 매출', r.grossRevenue) +
     (r.dayUseRevenue > 0 ? money('대실 매출', r.dayUseRevenue) : '') +
-    money('월 매출 합계', r.grossRevenue + r.dayUseRevenue) +
+    money(`월 매출 합계${p.vatIncluded ? ' (부가세 포함)' : ''}`, r.grossRevenue + r.dayUseRevenue) +
+    (r.vat > 0 ? money('부가세 (매출의 1/11)', -r.vat, 'neg') : '') +
     money('OTA 수수료', -r.feeCost, 'neg') +
     money('변동비 (청소 등)', -r.variableCost, 'neg') +
     money('고정비', -r.fixedCost, 'neg') +
@@ -75,7 +77,12 @@ function render() {
     kpi('BEP 가동률', r.bepOcc == null ? '–' : fmtPct(r.bepOcc, 0)) +
     kpi('BEP 1박 요금', r.bepAdr == null ? '–' : fmtEokManwon(r.bepAdr)) +
     kpi('가동률 여유 폭', gapOcc == null ? '–' : `${gapOcc >= 0 ? '+' : ''}${gapOcc.toFixed(0)}%p`, gapOcc == null ? '' : sign(gapOcc)) +
-    `</div>`;
+    `</div>` +
+    `<p class="basis-note">ℹ️ <b>근거</b>: 위 결과는 <b>입력한 값</b>(객실·요금·가동률·비용)으로 계산한 시나리오입니다. 월 판매 객실 = 객실 × 30.4일 × 가동률.` +
+    (p.vatIncluded ? ' 부가세는 판매가의 1/11(부가가치세법, 일반과세자 10%).' : ' 부가세 미반영(간이과세자 가정).') +
+    ' OTA 수수료는 결제 총액 기준(국세청 매출 신고 기준과 동일).' +
+    (r.tax > 0 ? ' 세금은 입력 세율을 순이익에 단순 적용한 <b>추정</b>(실제 종합소득세는 누진).' : '') +
+    ' 감가상각·수선비·보험료는 고정비에 넣지 않으면 반영되지 않습니다.</p>';
 
   renderPurchase(p);
   renderSeasonal(p);
@@ -98,8 +105,11 @@ function renderPurchase(p) {
     kpi('총투자 대비 연 수익률', fmtPct(pr.yieldOnInvest), sgn(pr.yieldOnInvest)) +
     (p.loan > 0 ? kpi('자기자본 수익률', pr.equityYield == null ? '–' : fmtPct(pr.equityYield), sgn(pr.equityYield)) : '') +
     kpi('투자 회수기간', pr.paybackYears == null ? '회수 불가 (적자)' : `${pr.paybackYears.toFixed(1)}년`, pr.paybackYears == null ? 'neg' : '') +
-    `</div>`;
+    `</div>` +
+    `<p class="basis-note">ℹ️ <b>근거</b>: 취득 부대비용 기본 4.6% = 지방세법 비주택 유상취득 취득세 4% + 지방교육세 0.4% + 농어촌특별세 0.2% (중개보수·법무비용 미포함, 직접 조정 가능).` +
+    ' 월 순이익은 같은 입력값에서 월세·보증금만 뺀 값, 회수기간 = 총투자 ÷ 연 순이익(가격 상승·대출 원금상환 미반영).</p>';
 }
+
 
 /** 성수기 반영 월별 순익 — 지역 분석에서 고른 지역의 성수기 지수 사용 */
 function renderSeasonal(p) {
@@ -113,7 +123,7 @@ function renderSeasonal(p) {
   const s = seasonalRevenue(p, si.index);
   const max = Math.max(...s.months.map((m) => Math.abs(m.net)), 1);
   box.innerHTML =
-    `<div class="klabel">성수기 반영 월별 순이익 · ${si.scope}</div>` +
+    `<div class="klabel">📈 성수기 예상 월별 순이익 (예상치) · ${si.scope}</div>` +
     `<div class="season-bars">${s.months.map((m) => `
       <div class="sb" title="${m.month}월 · 가동률 ${m.occ}% · 지수 ${m.index}">
         <div class="bar ${m.net >= 0 ? 'pos' : 'neg'}" style="height:${Math.max(4, Math.round((Math.abs(m.net) / max) * 64))}px"></div>
@@ -123,7 +133,9 @@ function renderSeasonal(p) {
     `<div class="kpi"><div class="l">연 순이익 (성수기 반영)</div><div class="v ${s.annualNet >= 0 ? 'pos' : 'neg'}">${s.annualNet < 0 ? '-' : ''}${fmtEokManwon(Math.abs(s.annualNet))}</div></div>` +
     `<div class="kpi"><div class="l">적자 나는 달</div><div class="v ${s.lossMonths ? 'neg' : 'pos'}">${s.lossMonths ? `${s.lossMonths}개월` : '없음'}</div></div>` +
     `<div class="kpi"><div class="l">가장 나쁜 달 (${s.worst.month}월)</div><div class="v ${s.worst.net >= 0 ? 'pos' : 'neg'}">${s.worst.net < 0 ? '-' : ''}${fmtEokManwon(Math.abs(s.worst.net))}</div></div>` +
-    `</div><p class="note" style="margin:6px 0 0">월 가동률 = 입력 가동률 × 성수기 지수/100 (5~95%) — 방문자 변동이 가동률에 그대로 옮겨진다는 단순 가정입니다.</p>`;
+    `</div><p class="basis-note">ℹ️ <b>근거</b>: 한국관광공사 관광빅데이터(KT·SKT 이동통신 기반) ${esc(si.scope)} 외지인+외국인 방문자 ` +
+    `${si.from.replace('-', '.')}~${si.to.replace('-', '.')} ${si.n}개월 → 같은 달끼리 평균해 연평균 100으로 만든 월별 지수.<br>` +
+    '<b>가정(예상)</b>: 월 가동률 = 입력 가동률 × 지수/100 (5~95%로 제한). 방문자 증감이 객실 가동률에 그대로 옮겨진다고 본 <b>예상치</b>이며, 경쟁 공급·요금 변동·주중/주말 차이는 반영되지 않습니다.</p>';
 }
 
 /** 투자금(시설·권리금) 회수 예상: KPI + 누적 순이익 vs 투자금 그래프 */
@@ -333,6 +345,7 @@ function loadRefInputs() {
 
 export function initCalc() {
   for (const id of inputs) $(`c-${id}`).addEventListener('input', render);
+  $('c-vat').addEventListener('change', render);
   $('c-season').addEventListener('change', render);
   $('btn-ref-save').addEventListener('click', () => {
     const adr = Number($('ref-adr').value) || null;

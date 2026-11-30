@@ -146,7 +146,8 @@ function renderRooms(agg, cats) {
     color: r.id === d.mode.id ? 'var(--accent)' : 'var(--axis)',
   })), { formatV: (v) => `${v.toLocaleString('ko-KR')}곳` });
   note.textContent = `가장 흔한 규모: ${d.mode.label} (${d.mode.pct}%) · 객실 수 기재 ${d.total.toLocaleString('ko-KR')}곳 기준. ` +
-    '내 매물 객실 수가 이 지역 주류 규모와 맞는지 비교해 보세요.';
+    '내 매물 객실 수가 이 지역 주류 규모와 맞는지 비교해 보세요. ' +
+    '(출처: 행정안전부 지방행정 인허가 데이터 — 영업 중 업소의 신고 객실 수, 실측치 아님)';
 }
 
 function renderSeason() {
@@ -169,13 +170,16 @@ function renderSeason() {
   const peaks = idx.filter((m) => m.tier === 'peak').map((m) => `${m.month}월`);
   const lows = idx.filter((m) => m.tier === 'low').map((m) => `${m.month}월`);
   note.textContent = `성수기(110↑): ${peaks.join('·') || '없음'} · 비수기(90↓): ${lows.join('·') || '없음'} — ` +
-    `외지인+외국인 방문자 ${visitorsData.months.length}개월을 같은 달끼리 평균한 숙박 수요 지수입니다. 수익 계산기 상세 설정에서 월별 매출에 반영할 수 있어요.`;
+    `출처: 한국관광공사 관광빅데이터(KT·SKT 이동통신 기반) 외지인+외국인 방문자 ${visitorsData.months[0].replace('-', '.')}~${visitorsData.months.at(-1).replace('-', '.')} ${visitorsData.months.length}개월을 같은 달끼리 평균한 실측 통계(연평균=100). ` +
+    '현지인은 숙박 수요가 거의 없어 제외했습니다. 가동률·매출은 아니며, 수익 계산기의 "성수기 예상"에서 예상치로 쓸 수 있어요.';
 }
 
 /** 수익 계산기용: 현재 선택 지역의 성수기 지수 (없으면 null) */
 export function currentSeasonIndex() {
   const vf = visitorsData ? visitorsFor() : null;
-  return vf?.node ? { scope: vf.scope, index: seasonIndex({ months: visitorsData.months, ...vf.node }) } : null;
+  if (!vf?.node) return null;
+  const m = visitorsData.months;
+  return { scope: vf.scope, index: seasonIndex({ months: m, ...vf.node }), from: m[0], to: m[m.length - 1], n: m.length };
 }
 
 /** 공급 측 지표 묶음 (타일·신호등 공유) */

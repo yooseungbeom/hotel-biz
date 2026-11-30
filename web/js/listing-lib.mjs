@@ -176,14 +176,19 @@ export function onbidAddress(name) {
 
 /** 적정 매입가 범위 = 연면적 × 주변 숙박시설 실거래 ㎡당가(만원)의 25·50·75% 분위. 3건 미만이면 null */
 export function fairPriceRange(trades, area) {
-  const u = (trades || []).map((t) => t.unitPrice).filter((x) => x != null && x > 0).sort((a, b) => a - b);
+  const used = (trades || []).filter((t) => t.unitPrice != null && t.unitPrice > 0);
+  const u = used.map((t) => t.unitPrice).sort((a, b) => a - b);
   if (u.length < 3 || !(area > 0)) return null;
+  const yms = used.map((t) => t.ym).filter(Boolean).sort();
   const q = (p) => {
     const i = (u.length - 1) * p;
     const lo = Math.floor(i);
     return u[lo] + (u[Math.ceil(i)] - u[lo]) * (i - lo);
   };
-  return { n: u.length, low: Math.round(q(0.25) * area), mid: Math.round(q(0.5) * area), high: Math.round(q(0.75) * area) };
+  return {
+    n: u.length, low: Math.round(q(0.25) * area), mid: Math.round(q(0.5) * area), high: Math.round(q(0.75) * area),
+    from: yms[0] || null, to: yms[yms.length - 1] || null,
+  };
 }
 
 /** 같은 시도 + 시군구(공매는 '천안시'처럼 시 단위로 오기도 해 접두 매칭) */

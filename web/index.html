@@ -156,13 +156,14 @@
           <label>시설·권리금 등(원)<input type="number" id="c-capex" value="100000000" step="10000000" min="0" /></label>
         </div>
         <details id="calc-advanced" style="margin-top:12px">
-          <summary class="toggle">⚙️ 상세 설정 — 매입가 · 성수기 · 직예약 · 대출 · 세금 · 대실</summary>
+          <summary class="toggle">⚙️ 상세 설정 — 매입가 · 성수기 예상 · 직예약 · 대출 · 세금 · 대실</summary>
+          <label class="check-row"><input type="checkbox" id="c-vat" checked /> 요금에 부가세 10% 포함 — 일반과세자(대부분의 숙박업). 간이과세자면 해제</label>
           <div class="klabel">매입(자가) 기준</div>
           <div class="calc-grid">
             <label>매입가(원) — 건물 매입 시<input type="number" id="c-buy" value="0" step="10000000" min="0" /></label>
             <label>취득 부대비용(%) — 취득세 등<input type="number" id="c-acq" value="4.6" step="0.1" min="0" max="20" /></label>
           </div>
-          <label class="check-row"><input type="checkbox" id="c-season" /> 성수기 반영 — 지역 분석에서 고른 지역의 월별 수요로 월 가동률을 조정</label>
+          <label class="check-row"><input type="checkbox" id="c-season" /> 성수기 예상 — 지역 분석에서 고른 지역의 월별 방문자 지수로 월 가동률을 조정한 <b>예상치</b></label>
           <div class="calc-grid" style="margin-top:10px">
             <label>직예약 비중(%)<input type="number" id="c-direct" value="0" min="0" max="100" /></label>
             <label>세율(%) — 소득세 등<input type="number" id="c-tax" value="0" min="0" max="60" /></label>
@@ -292,6 +293,7 @@
         <h2>💰 주변 숙박시설 매매 실거래 <span class="hint" id="trades-hint"></span></h2>
         <div id="trades-kpis" class="kpis"></div>
         <div class="lst-table-wrap"><table class="lst-table" id="trades-table"></table></div>
+        <p class="basis-note" id="trades-source"></p>
       </div>
 
       <div class="card" id="listing-onbid-near" hidden>

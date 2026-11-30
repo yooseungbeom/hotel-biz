@@ -22,11 +22,14 @@ export function profit(p) {
   const dayUses = (p.dayUseCount || 0) * DAYS_PER_MONTH; // 월 대실 건수
   const dayUseRevenue = dayUses * (p.dayUsePrice || 0);
   const effFee = p.fee * (1 - directShare); // 직예약 비중만큼 수수료 제외
+  // 일반과세자 숙박 요금은 부가세 10% 포함가 → 매출의 1/11은 납부할 부가세. OTA 수수료는 결제 총액 기준
+  const vatShare = p.vatIncluded ? 1 / 11 : 0;
+  const vat = (grossRevenue + dayUseRevenue) * vatShare;
   const feeCost = (grossRevenue + dayUseRevenue) * effFee;
   const variableCost = (soldNights + dayUses) * p.varCost; // 대실도 청소·소모품 발생
   const fixedCost = p.rent + p.labor + p.fixed;
   const interest = (loan * loanRate) / 12; // 월 이자 (원리금 아님)
-  const netMonthly = grossRevenue + dayUseRevenue - feeCost - variableCost - fixedCost - interest;
+  const netMonthly = grossRevenue + dayUseRevenue - vat - feeCost - variableCost - fixedCost - interest;
   const tax = netMonthly > 0 ? netMonthly * taxRate : 0;
   const netAfterTax = netMonthly - tax;
 
@@ -34,20 +37,21 @@ export function profit(p) {
   const equity = Math.max(0, totalInvest - loan); // 자기자본
   const annualReturn = equity > 0 ? (netAfterTax * 12) / equity : null;
   // 대실 공헌이익: 숙박이 메워야 할 고정비를 줄여줌
-  const dayUseMargin = dayUseRevenue * (1 - effFee) - dayUses * p.varCost;
+  const keep = 1 - effFee - vatShare; // 판매가 1원당 남는 몫 (수수료·부가세 차감)
+  const dayUseMargin = dayUseRevenue * keep - dayUses * p.varCost;
   const toCover = Math.max(0, fixedCost + interest - dayUseMargin);
-  // 손익분기 가동률: 고정비+이자−대실이익 = 판매객실수 × (ADR×(1-실효수수료) − 변동비)
-  const marginPerNight = p.adr * (1 - effFee) - p.varCost;
+  // 손익분기 가동률: 고정비+이자−대실이익 = 판매객실수 × (ADR×(1-수수료-부가세) − 변동비)
+  const marginPerNight = p.adr * keep - p.varCost;
   const bepOcc = marginPerNight > 0 ? toCover / (p.rooms * DAYS_PER_MONTH * marginPerNight) : null;
-  // 손익분기 요금: 현 가동률에서 순익 0이 되는 ADR
+  // 손익분기 요금(부가세 포함 판매가): 현 가동률에서 순익 0이 되는 ADR
   const bepAdr =
-    p.occ > 0 && (1 - effFee) > 0
-      ? Math.max(0, (toCover / (p.rooms * DAYS_PER_MONTH * p.occ) + p.varCost) / (1 - effFee))
+    p.occ > 0 && keep > 0
+      ? Math.max(0, (toCover / (p.rooms * DAYS_PER_MONTH * p.occ) + p.varCost) / keep)
       : null;
   // 회수 기간(개월): 비회수 투자(시설·권리금) ÷ 세후 순익
   const paybackMonths = netAfterTax > 0 ? p.capex / netAfterTax : null;
   return {
-    grossRevenue, dayUseRevenue, feeCost, variableCost, fixedCost, interest, netMonthly, tax, netAfterTax,
+    grossRevenue, dayUseRevenue, vat, feeCost, variableCost, fixedCost, interest, netMonthly, tax, netAfterTax,
     annualReturn, bepOcc, bepAdr, paybackMonths, totalInvest, equity,
   };
 }
