@@ -2,7 +2,8 @@
 import { vworldKey, zoneAt, jsonp } from './vworld.mjs';
 import {
   geocode, fetchBldg, toPermitBldg, fetchLanduse,
-  zonesFrom, nearestSchoolM, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText, onbidAddress,
+  zonesFrom, nearestSchoolM, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText, onbidAddress, fairPriceRange,
+  fetchSeptic,
 } from './listing-lib.mjs';
 import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts } from './permit.mjs';
 import { fmtEokManwon } from './format.mjs';
@@ -126,8 +127,24 @@ function renderBldg(rec) {
   $('listing-bldg').hidden = false;
 }
 
+let septicSeq = 0;
+async function renderSeptic() {
+  const el = $('septic-info');
+  if (!ctx.geo) { el.hidden = true; return; }
+  const seq = ++septicSeq;
+  el.hidden = false;
+  el.className = 'lst-septic';
+  el.textContent = '🚽 오수정화시설(정화조) 조회 중…';
+  const r = await fetchSeptic(ctx.geo);
+  if (seq !== septicSeq) return;
+  el.className = `lst-septic ${r.state}`;
+  el.textContent = `🚽 ${r.text}`;
+}
+
 function useRecord(rec) {
+  ctx.totArea = Number(rec.totArea) || null;
   renderBldg(rec);
+  renderSeptic(rec);
   // 숙박 매물 중심 — 집합건물(아파트 등)의 호별 조회는 하지 않음(사용자 결정 2026-12-01)
   judgeAndRender(toPermitBldg(rec), null);
 }
@@ -200,11 +217,17 @@ async function analyze() {
       if (near.list.length) {
         $('trades-hint').textContent = `· ${sggLabel}`;
         const amounts = near.list.map((x) => x.amountManwon).filter(Boolean);
+        // 적정 매입가: 건물 통거래('일반')만 — 집합건물 호 단위 거래는 ㎡당가가 튐
+        const whole = tradesNear(t.items.filter((x) => x.buildingType !== '집합'), geo.sigunguCd, Infinity).list;
+        const fair = fairPriceRange(whole, ctx.totArea);
         $('trades-kpis').innerHTML = [
           ['최근 거래', `${near.list.length}건`],
           ['㎡당 중앙값', near.medianUnitPrice ? fmtEokManwon(near.medianUnitPrice * 10000) : '–'],
           ['최근 거래가', amounts.length ? fmtEokManwon(amounts[0] * 10000) : '–'],
-        ].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('');
+        ].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('') +
+          (fair ? `<div class="kpi fair"><div class="l">적정 매입가 추정 · 연면적 ${ctx.totArea.toLocaleString('ko-KR')}㎡ × 건물 통거래 ${fair.n}건의 ㎡당가</div>` +
+            `<div class="v">${fmtEokManwon(fair.mid * 10000)}</div>` +
+            `<div class="range">범위 ${fmtEokManwon(fair.low * 10000)} ~ ${fmtEokManwon(fair.high * 10000)} (하위 25% ~ 상위 25%)</div></div>` : '');
         $('trades-table').innerHTML =
           '<tr><th>계약</th><th>소재지</th><th class="num">건물면적</th><th class="num">거래금액</th><th class="num">㎡당</th></tr>' +
           near.list.map((x) => `<tr><td>${x.ym.replace('-', '.')}</td><td>${esc(x.dong)}</td><td class="num">${x.buildingArea != null ? `${x.buildingArea.toLocaleString('ko-KR')}㎡` : '–'}</td><td class="num">${fmtEokManwon(x.amountManwon * 10000)}</td><td class="num">${x.unitPrice ? fmtEokManwon(x.unitPrice * 10000) : '–'}</td></tr>`).join('');

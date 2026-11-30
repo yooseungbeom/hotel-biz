@@ -9,6 +9,7 @@ const BLDG_FIELDS = [
   'hhldCnt', 'hoCnt', 'fmlyCnt', 'mgmBldrgstPk', 'dongNm', 'resViolBldYn',
 ];
 const EXPOS_FIELDS = ['dongNm', 'hoNm', 'flrNoNm', 'area', 'mainPurpsCdNm', 'exposPubuseGbCdNm'];
+const SEPTIC_FIELDS = ['modeCdNm', 'etcMode', 'capaPsper', 'capaLube']; // 처리방식, 처리대상인원(인), 용량(㎥)
 
 function allowedOrigin(origin) {
   if (!origin) return false; // 브라우저 밖(스크립트·curl) 호출 차단 — 일일 쿼터 보호
@@ -66,7 +67,7 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
   const url = new URL(request.url);
   const q = url.searchParams;
 
-  if (url.pathname === '/bldg' || url.pathname === '/expos') {
+  if (url.pathname === '/bldg' || url.pathname === '/expos' || url.pathname === '/septic') {
     const params = {};
     for (const k of ['sigunguCd', 'bjdongCd', 'bun', 'ji']) {
       const v = q.get(k);
@@ -77,6 +78,14 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
       const r = await callHub('getBrTitleInfo', params, env, fetchImpl);
       if (r.error) return json(r, 502, allow);
       return json({ items: r.items.map((i) => pick(i, BLDG_FIELDS)) }, 200, allow);
+    }
+    if (url.pathname === '/septic') {
+      const r = await callHub('getBrWclfInfo', params, env, fetchImpl);
+      if (r.error) return json(r, 502, allow);
+      return json({ items: r.items.map((i) => pick(i, SEPTIC_FIELDS)).map((i) => {
+        if (String(i.etcMode || '').trim() === '') delete i.etcMode;
+        return i;
+      }) }, 200, allow);
     }
     // /expos — 전유공용면적(getBrExposPubuseAreaInfo). 전유부(getBrExposInfo)에는 면적이 없음(2026-12-01 실호출 확인).
     // 대단지는 한 지번 수만 행 → 동·호(dongNm '102동', hoNm '301')로 좁혀야 함.

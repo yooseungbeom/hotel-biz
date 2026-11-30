@@ -32,6 +32,7 @@ test('normalizeTrade: 숙박만, 콤마 금액 파싱, ㎡당가', () => {
   assert.equal(t.buildingArea, 1234.5);
   assert.equal(t.unitPrice, Math.round(2500 / 1234.5));
   assert.equal(t.dong, '성정동');
+  assert.equal(t.buildingType, '일반');
 });
 
 test('normalizeTrade: 건물면적 0이면 unitPrice null', () => {

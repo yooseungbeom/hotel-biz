@@ -1,5 +1,5 @@
 // 서비스워커: 앱 셸 캐시 + 데이터는 네트워크 우선(오프라인 폴백)
-const VERSION = 'v22';
+const VERSION = 'v23';
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
 const SHELL = [
@@ -21,6 +21,7 @@ const SHELL = [
   'js/map-filter.mjs',
   'js/maplibre-loader.mjs',
   'js/locmap.mjs',
+  'js/insights.mjs',
   'js/permit.mjs',
   'js/listing.mjs',
   'js/listing-lib.mjs',

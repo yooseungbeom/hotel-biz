@@ -69,6 +69,18 @@ test('worker: 업스트림 한도초과(returnReasonCode 22)는 502 quota', asyn
   assert.equal((await res.json()).error, 'quota');
 });
 
+test('worker: /septic은 오수정화시설(getBrWclfInfo) 처리방식·용량만', async () => {
+  let called = '';
+  const fetchImpl = async (url) => {
+    called = String(url);
+    return hubJson([{ modeCdNm: '접촉폭기방법', capaPsper: 120, capaLube: 0, etcMode: ' ', bldNm: 'x', secret: 1 }]);
+  };
+  const res = await handleRequest(req('/septic?sigunguCd=11140&bjdongCd=10300&bun=0031&ji=0000'), ENV, fetchImpl);
+  const body = await res.json();
+  assert.match(called, /getBrWclfInfo/);
+  assert.deepEqual(body.items, [{ modeCdNm: '접촉폭기방법', capaPsper: 120, capaLube: 0 }]);
+});
+
 test('worker: Origin 헤더 없는 요청(스크립트·curl)은 403', async () => {
   const res = await handleRequest(req('/bldg?sigunguCd=44131&bjdongCd=10100&bun=0012&ji=0003', null), ENV, async () => hubJson([]));
   assert.equal(res.status, 403);

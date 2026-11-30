@@ -64,6 +64,30 @@ export function toPermitBldg(rec) {
   };
 }
 
+/** 오수정화시설(정화조) — 대장 기록 요약. state: has | none | error */
+export async function fetchSeptic(geo, fetchImpl = fetch) {
+  const qs = new URLSearchParams({ sigunguCd: geo.sigunguCd, bjdongCd: geo.bjdongCd, bun: geo.bun, ji: geo.ji });
+  try {
+    const res = await fetchImpl(`${WORKER_URL}/septic?${qs}`);
+    if (!res.ok) return { state: 'error', text: '오수정화시설 정보를 조회하지 못했습니다.' };
+    const items = JSON.parse(await res.text()).items || [];
+    if (!items.length) {
+      return {
+        state: 'none',
+        text: '건축물대장에 오수정화시설(정화조) 기록이 없습니다 — 공공하수처리구역이면 정화조가 필요 없고, 아니라면 미등재일 수 있어 지자체 확인이 필요합니다.',
+      };
+    }
+    const parts = items.map((i) => [
+      i.modeCdNm || i.etcMode || '처리방식 미상',
+      i.capaPsper ? `처리대상 ${Number(i.capaPsper).toLocaleString('ko-KR')}인` : null,
+      i.capaLube ? `${i.capaLube}㎥` : null,
+    ].filter(Boolean).join(' · '));
+    return { state: 'has', items, text: `오수정화시설: ${parts.join(' / ')} — 숙박 용도 기준 처리용량 충족 여부는 지자체 환경부서에 확인하세요.` };
+  } catch {
+    return { state: 'error', text: '오수정화시설 정보를 조회하지 못했습니다.' };
+  }
+}
+
 /** 사용자 입력 동·호 → 건축물대장 표기('102동', '301') */
 export function normalizeUnit(dong, ho) {
   const d = String(dong || '').trim();
@@ -148,6 +172,18 @@ export function onbidAddress(name) {
     if (/^\d+(-\d+)?$/.test(t[i])) return t.slice(0, i + 1).join(' ');
   }
   return null;
+}
+
+/** 적정 매입가 범위 = 연면적 × 주변 숙박시설 실거래 ㎡당가(만원)의 25·50·75% 분위. 3건 미만이면 null */
+export function fairPriceRange(trades, area) {
+  const u = (trades || []).map((t) => t.unitPrice).filter((x) => x != null && x > 0).sort((a, b) => a - b);
+  if (u.length < 3 || !(area > 0)) return null;
+  const q = (p) => {
+    const i = (u.length - 1) * p;
+    const lo = Math.floor(i);
+    return u[lo] + (u[Math.ceil(i)] - u[lo]) * (i - lo);
+  };
+  return { n: u.length, low: Math.round(q(0.25) * area), mid: Math.round(q(0.5) * area), high: Math.round(q(0.75) * area) };
 }
 
 /** 같은 시도 + 시군구(공매는 '천안시'처럼 시 단위로 오기도 해 접두 매칭) */

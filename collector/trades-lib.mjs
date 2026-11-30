@@ -34,6 +34,7 @@ export function normalizeTrade(raw) {
     buildingArea,
     landArea,
     use,
+    buildingType: (raw.buildingType || '').trim(), // '일반'=건물 통거래, '집합'=호 단위 거래
     floor: num(raw.floor),
     builtYear: num(raw.buildYear),
     unitPrice: amountManwon && buildingArea ? Math.round(amountManwon / buildingArea) : null,

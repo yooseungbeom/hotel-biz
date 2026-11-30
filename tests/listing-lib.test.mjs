@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   geocode, fetchBldg, pickBldgRecord, toPermitBldg, nearestSchoolM,
-  tradesNear, isEupMyeon, zonesFrom, fetchLanduse, eupMyeonFromText, normalizeUnit, fetchExpos, onbidNear, onbidAddress,
+  tradesNear, isEupMyeon, zonesFrom, fetchLanduse, eupMyeonFromText, normalizeUnit, fetchExpos, onbidNear, onbidAddress, fairPriceRange, fetchSeptic,
 } from '../web/js/listing-lib.mjs';
 
 const geoResp = (over = {}) => ({
@@ -129,6 +129,47 @@ test('tradesNear: 같은 시군구 최근 N건 + ㎡당가 중앙값', () => {
   assert.equal(r.list.length, 2);
   assert.equal(r.list[0].ym, '2026-10');
   assert.equal(r.medianUnitPrice, 200); // null 제외한 [100,300,200] 중앙값
+});
+
+test('fetchSeptic: Worker /septic 결과를 요약', async () => {
+  let called = '';
+  const r = await fetchSeptic({ sigunguCd: '11140', bjdongCd: '10300', bun: '0031', ji: '0000' },
+    async (url) => { called = url; return new Response(JSON.stringify({ items: [{ modeCdNm: '접촉폭기방법', capaPsper: 120 }] })); });
+  assert.match(called, /\/septic\?/);
+  assert.equal(r.state, 'has');
+  assert.ok(r.text.includes('접촉폭기방법'));
+  assert.ok(r.text.includes('120인'));
+});
+
+test('fetchSeptic: 기록 없으면 단정하지 않는 안내', async () => {
+  const r = await fetchSeptic({ sigunguCd: '1', bjdongCd: '1', bun: '1', ji: '1' },
+    async () => new Response(JSON.stringify({ items: [] })));
+  assert.equal(r.state, 'none');
+  assert.ok(r.text.includes('하수처리구역'));
+});
+
+test('fetchSeptic: 조회 실패면 error', async () => {
+  const r = await fetchSeptic({ sigunguCd: '1', bjdongCd: '1', bun: '1', ji: '1' }, async () => new Response('x', { status: 502 }));
+  assert.equal(r.state, 'error');
+});
+
+test('fairPriceRange: 연면적 × 주변 실거래 ㎡당가 사분위(25·50·75%)', () => {
+  const list = [100, 200, 300, 400, 500].map((u) => ({ unitPrice: u }));
+  const r = fairPriceRange(list, 1000);
+  assert.equal(r.n, 5);
+  assert.equal(r.mid, 300 * 1000);
+  assert.equal(r.low, 200 * 1000);
+  assert.equal(r.high, 400 * 1000);
+});
+
+test('fairPriceRange: 거래 3건 미만·면적 없음이면 null', () => {
+  assert.equal(fairPriceRange([{ unitPrice: 100 }, { unitPrice: 200 }], 1000), null);
+  assert.equal(fairPriceRange([100, 200, 300].map((u) => ({ unitPrice: u })), null), null);
+});
+
+test('fairPriceRange: ㎡당가 없는 거래 제외', () => {
+  const r = fairPriceRange([{ unitPrice: null }, ...[100, 200, 300].map((u) => ({ unitPrice: u }))], 10);
+  assert.equal(r.n, 3);
 });
 
 test('onbidAddress: 공매 물건명에서 지번 주소까지만', () => {
