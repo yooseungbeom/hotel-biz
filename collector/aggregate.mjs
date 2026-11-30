@@ -1,8 +1,21 @@
 // 지역 집계 (전국/시도/시군구/동) — collect와 reaggregate가 공유
 export const YEAR_MIN = new Date().getFullYear() - 14; // 최근 15년
 
+// 객실 수 구간 — 소형(10실 이하)~대형(51실 이상). 지역 규모 적합성 판단용
+export const ROOM_BUCKETS = [
+  { id: 'r10', label: '10실 이하', max: 10 },
+  { id: 'r20', label: '11~20실', max: 20 },
+  { id: 'r30', label: '21~30실', max: 30 },
+  { id: 'r50', label: '31~50실', max: 50 },
+  { id: 'r51', label: '51실 이상', max: Infinity },
+];
+export function roomBucket(rooms) {
+  if (!rooms || rooms <= 0) return null;
+  return ROOM_BUCKETS.find((b) => rooms <= b.max).id;
+}
+
 function newAgg() {
-  return { open: {}, closed: {}, susp: {}, roomsSum: {}, roomsN: {}, opensByYear: {}, closesByYear: {}, dong: {}, surv: {} };
+  return { open: {}, closed: {}, susp: {}, roomsSum: {}, roomsN: {}, roomsHist: {}, opensByYear: {}, closesByYear: {}, dong: {}, surv: {} };
 }
 function bump(obj, key, n = 1) { obj[key] = (obj[key] || 0) + n; }
 
@@ -34,6 +47,7 @@ export function aggregate(records) {
       if (r.status === 'open' && r.rooms) {
         bump(a.roomsSum, r.cat, r.rooms);
         bump(a.roomsN, r.cat);
+        bump(a.roomsHist[r.cat] ??= {}, roomBucket(r.rooms));
       }
       if (openYear && openYear >= YEAR_MIN) bump(a.opensByYear[openYear] ??= {}, r.cat);
       if (closeYear && closeYear >= YEAR_MIN && r.status === 'closed') bump(a.closesByYear[closeYear] ??= {}, r.cat);

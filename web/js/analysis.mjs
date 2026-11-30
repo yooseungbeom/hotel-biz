@@ -3,6 +3,7 @@ import { groupedBars, hBars, lineChart } from './charts.mjs';
 import { fmtInt, fmtPct, ymKo, CATS, catLabel } from './format.mjs';
 import { judge } from './signals.mjs';
 import { openPlaceList } from './placelist.mjs';
+import { roomsDistribution, seasonIndex } from './insights.mjs';
 
 const ALL_CATS = CATS.map((c) => c.id);
 const state = { sido: '전국', sgg: '전체', dong: '전체', cats: new Set(ALL_CATS.filter((c) => c !== 'other')) };
@@ -127,6 +128,54 @@ function render() {
   renderCatMix(agg);
   renderDong(agg, cats);
   renderVisitors();
+  renderRooms(agg, cats);
+  renderSeason();
+}
+
+function renderRooms(agg, cats) {
+  const box = document.getElementById('chart-rooms');
+  const note = document.getElementById('rooms-note');
+  const d = agg ? roomsDistribution(agg, cats) : { total: 0 };
+  if (!d.total) {
+    box.innerHTML = '<div class="placeholder">객실 수가 기재된 영업 숙소가 없습니다</div>';
+    note.textContent = '';
+    return;
+  }
+  hBars(box, d.rows.map((r) => ({
+    label: `${r.label} ${Math.round(r.pct)}%`, value: r.n,
+    color: r.id === d.mode.id ? 'var(--accent)' : 'var(--axis)',
+  })), { formatV: (v) => `${v.toLocaleString('ko-KR')}곳` });
+  note.textContent = `가장 흔한 규모: ${d.mode.label} (${d.mode.pct}%) · 객실 수 기재 ${d.total.toLocaleString('ko-KR')}곳 기준. ` +
+    '내 매물 객실 수가 이 지역 주류 규모와 맞는지 비교해 보세요.';
+}
+
+function renderSeason() {
+  const grid = document.getElementById('season-grid');
+  const hint = document.getElementById('season-hint');
+  const note = document.getElementById('season-note');
+  const vf = visitorsData ? visitorsFor() : null;
+  const idx = vf?.node ? seasonIndex({ months: visitorsData.months, ...vf.node }) : null;
+  if (!idx) {
+    grid.innerHTML = '<div class="placeholder">방문자 자료가 부족해 계산할 수 없습니다</div>';
+    hint.textContent = '';
+    note.textContent = '';
+    return;
+  }
+  hint.textContent = `· ${vf.scope} · 연평균 = 100`;
+  grid.innerHTML = idx.map((m) => `
+    <div class="season-cell ${m.tier}" title="${m.month}월 지수 ${m.index}">
+      <span class="m">${m.month}월</span><span class="v">${m.index}</span>
+    </div>`).join('');
+  const peaks = idx.filter((m) => m.tier === 'peak').map((m) => `${m.month}월`);
+  const lows = idx.filter((m) => m.tier === 'low').map((m) => `${m.month}월`);
+  note.textContent = `성수기(110↑): ${peaks.join('·') || '없음'} · 비수기(90↓): ${lows.join('·') || '없음'} — ` +
+    `외지인+외국인 방문자 ${visitorsData.months.length}개월을 같은 달끼리 평균한 숙박 수요 지수입니다. 수익 계산기 상세 설정에서 월별 매출에 반영할 수 있어요.`;
+}
+
+/** 수익 계산기용: 현재 선택 지역의 성수기 지수 (없으면 null) */
+export function currentSeasonIndex() {
+  const vf = visitorsData ? visitorsFor() : null;
+  return vf?.node ? { scope: vf.scope, index: seasonIndex({ months: visitorsData.months, ...vf.node }) } : null;
 }
 
 /** 공급 측 지표 묶음 (타일·신호등 공유) */

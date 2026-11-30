@@ -490,3 +490,14 @@ table.sens td { border-radius: 4px; }
   #view-analysis { columns: 3; }
 }
 .loc-btn[hidden] { display: none; }
+
+/* ── 성수기 달력 ─────────────────────────────────────────── */
+.season-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+@media (max-width: 420px) { .season-grid { grid-template-columns: repeat(4, 1fr); } }
+.season-cell { border-radius: 9px; padding: 8px 4px; text-align: center; background: var(--grid); display: flex; flex-direction: column; gap: 2px; }
+.season-cell .m { font-size: 11.5px; color: var(--text-2); }
+.season-cell .v { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.season-cell.peak { background: color-mix(in srgb, var(--status-good) 18%, var(--surface-1)); }
+.season-cell.peak .v { color: var(--good-text); }
+.season-cell.low { background: color-mix(in srgb, var(--axis) 22%, var(--surface-1)); }
+.season-cell.low .v { color: var(--text-2); }
