@@ -233,7 +233,11 @@ async function analyze() {
         $('trades-table').innerHTML =
           '<tr><th>계약</th><th>소재지</th><th class="num">건물면적</th><th class="num">거래금액</th><th class="num">㎡당</th></tr>' +
           near.list.map((x) => `<tr><td>${x.ym.replace('-', '.')}</td><td>${esc(x.dong)}</td><td class="num">${x.buildingArea != null ? `${x.buildingArea.toLocaleString('ko-KR')}㎡` : '–'}</td><td class="num">${fmtEokManwon(x.amountManwon * 10000)}</td><td class="num">${x.unitPrice ? fmtEokManwon(x.unitPrice * 10000) : '–'}</td></tr>`).join('');
-        $('trades-source').innerHTML = 'ℹ️ <b>출처</b>: 국토교통부 상업업무용 부동산 매매 실거래가(신고 기준, 해제 거래 제외) · 용도 "숙박"만 · 지번 일부는 원자료에서 가려져 있음';
+        const yms = [...new Set(t.items.map((x) => x.ym))].sort();
+        const latest = yms[yms.length - 1];
+        $('trades-source').innerHTML = 'ℹ️ <b>출처</b>: 국토교통부 상업업무용 부동산 매매 실거래가(신고 기준, 해제 거래 제외) · 용도 "숙박"만 · 지번 일부는 원자료에서 가려져 있음<br>' +
+          `📅 수집 범위: 계약 ${yms[0].replace('-', '.')} ~ ${latest.replace('-', '.')} · ${String(t.updated || '').slice(0, 10)} 갱신 — ` +
+          `거래 신고는 계약 후 30일 안에 하므로(부동산거래신고법) 최근 달(${latest.replace('-', '.')})은 아직 덜 집계됐을 수 있고, 매일 자동 수집으로 채워집니다.`;
         $('listing-trades').hidden = false;
       }
     }
