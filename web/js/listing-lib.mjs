@@ -1,0 +1,117 @@
+// 매물 분석 조회 파이프라인 — 순수 로직 (fetchImpl 주입으로 테스트)
+import { WORKER_URL } from './proxy.mjs';
+
+// ── 지오코딩 (브이월드) ─────────────────────────────────────
+async function callGeocoder(addr, key, type, fetchImpl) {
+  const url =
+    'https://api.vworld.kr/req/address?service=address&request=getcoord&version=2.0' +
+    `&crs=epsg:4326&refine=true&simple=false&format=json&type=${type}` +
+    `&address=${encodeURIComponent(addr)}&key=${key}`;
+  const res = await fetchImpl(url);
+  const j = JSON.parse(await res.text());
+  return j?.response?.status === 'OK' ? j.response : null;
+}
+
+/** 주소 → 좌표+대장코드. 실패 시 null(수동입력 폴백 신호) */
+export async function geocode(addr, key, fetchImpl = fetch) {
+  let r = await callGeocoder(addr, key, 'PARCEL', fetchImpl);
+  if (!r) r = await callGeocoder(addr, key, 'ROAD', fetchImpl);
+  if (!r) return null;
+  const st = r.refined?.structure || {};
+  const lc = String(st.level4LC || '');
+  if (lc.length !== 10) return null;
+  const level5 = String(st.level5 || '').trim();
+  const san = /^산\s*/.test(level5);
+  const m = level5.replace(/^산\s*/, '').match(/^(\d+)(?:-(\d+))?/);
+  const bun = String(m?.[1] || 0).padStart(4, '0');
+  const ji = String(m?.[2] || 0).padStart(4, '0');
+  return {
+    lat: Number(r.result?.point?.y),
+    lng: Number(r.result?.point?.x),
+    sigunguCd: lc.slice(0, 5),
+    bjdongCd: lc.slice(5),
+    bun, ji,
+    pnu: `${lc}${san ? '2' : '1'}${bun}${ji}`,
+    text: r.refined?.text || addr,
+  };
+}
+
+// ── 건축물대장 (Worker 경유) ────────────────────────────────
+export async function fetchBldg(geo, fetchImpl = fetch) {
+  const qs = new URLSearchParams({ sigunguCd: geo.sigunguCd, bjdongCd: geo.bjdongCd, bun: geo.bun, ji: geo.ji });
+  const res = await fetchImpl(`${WORKER_URL}/bldg?${qs}`);
+  if (!res.ok) throw new Error(`bldg ${res.status}`);
+  const j = JSON.parse(await res.text());
+  const records = j.items || [];
+  return { records, needPick: records.length > 1 };
+}
+
+export const pickBldgRecord = (records, idx) => records[idx] || null;
+
+export function toPermitBldg(rec) {
+  if (!rec) return null;
+  return {
+    mainUse: rec.mainPurpsCdNm || rec.etcPurps || '미상',
+    totArea: Number(rec.totArea) || null,
+    floors: Number(rec.grndFlrCnt) || null,
+    violation: String(rec.resViolBldYn || '').toUpperCase() === 'Y',
+    isCollective: String(rec.regstrKindCdNm || '').includes('집합'),
+  };
+}
+
+export async function fetchExpos(geo, fetchImpl = fetch) {
+  const qs = new URLSearchParams({ sigunguCd: geo.sigunguCd, bjdongCd: geo.bjdongCd, bun: geo.bun, ji: geo.ji });
+  const res = await fetchImpl(`${WORKER_URL}/expos?${qs}`);
+  if (!res.ok) return [];
+  return JSON.parse(await res.text()).items || [];
+}
+
+export async function fetchLanduse(pnu, fetchImpl = fetch) {
+  const res = await fetchImpl(`${WORKER_URL}/landuse?pnu=${pnu}`);
+  if (!res.ok) return null;
+  return JSON.parse(await res.text()).items || null;
+}
+
+// ── 용도지역·학교·실거래 ────────────────────────────────────
+const ZONE_RE = /(전용|일반|준)(주거|상업|공업)지역|중심상업지역|유통상업지역|근린상업지역|녹지지역|(계획|보전|생산)관리지역|농림지역|자연환경보전지역/;
+
+/** 토지이용계획 항목에서 국계법 용도지역명만 ('포함'·'저촉'만, '접함' 제외) */
+export function zonesFrom(landuses) {
+  return (landuses || [])
+    .filter((l) => (l.rel === '포함' || l.rel === '저촉') && ZONE_RE.test(l.name || ''))
+    .map((l) => l.name);
+}
+
+const R = 6371000;
+const rad = (d) => (d * Math.PI) / 180;
+function haversineM(lat1, lng1, lat2, lng2) {
+  const a = Math.sin(rad(lat2 - lat1) / 2) ** 2 +
+    Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+export function nearestSchoolM(lat, lng, schools) {
+  if (!schools?.length) return null;
+  let best = Infinity;
+  for (const s of schools) {
+    const d = haversineM(lat, lng, s.lat, s.lng);
+    if (d < best) best = d;
+  }
+  return Math.round(best);
+}
+
+export function tradesNear(items, sgg, n = 10) {
+  const list = (items || []).filter((t) => t.sgg === sgg).sort((a, b) => b.ym.localeCompare(a.ym));
+  const prices = list.map((t) => t.unitPrice).filter((p) => p != null).sort((a, b) => a - b);
+  const medianUnitPrice = prices.length
+    ? prices.length % 2 ? prices[(prices.length - 1) / 2]
+      : Math.round((prices[prices.length / 2 - 1] + prices[prices.length / 2]) / 2)
+    : null;
+  return { list: list.slice(0, n), medianUnitPrice };
+}
+
+export function onbidNear(items, sgg) {
+  return (items || []).filter((o) => o.sgg === sgg);
+}
+
+export const isEupMyeon = (addr) => /[가-힣]+(읍|면)\s/.test(String(addr || ''));

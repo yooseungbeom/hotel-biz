@@ -1,0 +1,109 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  geocode, fetchBldg, pickBldgRecord, toPermitBldg, nearestSchoolM,
+  tradesNear, isEupMyeon, zonesFrom,
+} from '../web/js/listing-lib.mjs';
+
+const geoResp = (over = {}) =>
+  new Response(JSON.stringify({
+    response: {
+      status: 'OK',
+      refined: {
+        text: '충청남도 천안시 동남구 신부동 12-3',
+        structure: { level1: '충청남도', level2: '천안시 동남구', level4L: '신부동', level4LC: '4413110300', level5: '12-3', detail: '', ...over.structure },
+      },
+      result: { point: { x: '127.152', y: '36.819' } },
+    },
+  }));
+
+test('geocode: 지번 좌표·법정동코드 분해·PNU 조립', async () => {
+  const g = await geocode('천안시 동남구 신부동 12-3', 'KEY', async () => geoResp());
+  assert.equal(g.lat, 36.819);
+  assert.equal(g.lng, 127.152);
+  assert.equal(g.sigunguCd, '44131');
+  assert.equal(g.bjdongCd, '10300');
+  assert.equal(g.bun, '0012');
+  assert.equal(g.ji, '0003');
+  assert.equal(g.pnu, '4413110300100120003');
+});
+
+test('geocode: 산 지번은 필지구분 2', async () => {
+  const g = await geocode('x', 'KEY', async () => geoResp({ structure: { level5: '산 24-1' } }));
+  assert.equal(g.pnu, '4413110300200240001');
+  assert.equal(g.bun, '0024');
+});
+
+test('geocode: NOT_FOUND면 null(수동입력 폴백 신호)', async () => {
+  const g = await geocode('없는주소', 'KEY', async () =>
+    new Response(JSON.stringify({ response: { status: 'NOT_FOUND' } })));
+  assert.equal(g, null);
+});
+
+test('fetchBldg: 다동이면 needPick, toPermitBldg 매핑', async () => {
+  const items = [
+    { bldNm: 'A동', mainPurpsCdNm: '숙박시설', totArea: 1000, grndFlrCnt: 5, ugrndFlrCnt: 1, regstrKindCdNm: '일반건축물', resViolBldYn: '' },
+    { bldNm: 'B동', mainPurpsCdNm: '제2종근린생활시설', totArea: 300, grndFlrCnt: 2, regstrKindCdNm: '일반건축물' },
+  ];
+  const r = await fetchBldg({ sigunguCd: '44131', bjdongCd: '10300', bun: '0012', ji: '0003' }, async () =>
+    new Response(JSON.stringify({ items })));
+  assert.equal(r.needPick, true);
+  const rec = pickBldgRecord(r.records, 0);
+  const b = toPermitBldg(rec);
+  assert.equal(b.mainUse, '숙박시설');
+  assert.equal(b.totArea, 1000);
+  assert.equal(b.floors, 5);
+  assert.equal(b.violation, false);
+  assert.equal(b.isCollective, false);
+});
+
+test('toPermitBldg: 집합건축물·위반 표기', () => {
+  const b = toPermitBldg({ mainPurpsCdNm: '공동주택(아파트)', totArea: 15000, grndFlrCnt: 15, regstrKindCdNm: '집합건축물', resViolBldYn: 'Y' });
+  assert.equal(b.isCollective, true);
+  assert.equal(b.violation, true);
+});
+
+test('nearestSchoolM: 최근접 학교 거리(m)', () => {
+  const schools = [
+    { name: 'A초', lat: 36.819, lng: 127.152 },
+    { name: 'B중', lat: 36.9, lng: 127.3 },
+  ];
+  const d = nearestSchoolM(36.82, 127.152, schools);
+  assert.ok(d > 100 && d < 130, `got ${d}`); // 위도 0.001도 ≈ 111m
+});
+
+test('nearestSchoolM: 학교 데이터 없으면 null', () => {
+  assert.equal(nearestSchoolM(36.8, 127.1, []), null);
+  assert.equal(nearestSchoolM(36.8, 127.1, null), null);
+});
+
+test('tradesNear: 같은 시군구 최근 N건 + ㎡당가 중앙값', () => {
+  const items = [
+    { sgg: '천안시 동남구', ym: '2026-10', unitPrice: 100 },
+    { sgg: '천안시 동남구', ym: '2026-09', unitPrice: 300 },
+    { sgg: '천안시 동남구', ym: '2026-08', unitPrice: 200 },
+    { sgg: '아산시', ym: '2026-10', unitPrice: 999 },
+    { sgg: '천안시 동남구', ym: '2026-07', unitPrice: null },
+  ];
+  const r = tradesNear(items, '천안시 동남구', 2);
+  assert.equal(r.list.length, 2);
+  assert.equal(r.list[0].ym, '2026-10');
+  assert.equal(r.medianUnitPrice, 200); // null 제외한 [100,300,200] 중앙값
+});
+
+test('isEupMyeon: 읍·면 판별', () => {
+  assert.equal(isEupMyeon('충남 천안시 동남구 성남면 용원리 672'), true);
+  assert.equal(isEupMyeon('충남 천안시 동남구 신부동 12-3'), false);
+  assert.equal(isEupMyeon('강원 양양군 서면 오색리 1'), true);
+});
+
+test('zonesFrom: 토지이용계획에서 국계법 용도지역만 추출', () => {
+  const landuses = [
+    { name: '도시지역', rel: '포함' },
+    { name: '제2종일반주거지역', rel: '포함' },
+    { name: '상대보호구역', rel: '포함' },
+    { name: '가축사육제한구역', rel: '저촉' },
+    { name: '일반상업지역', rel: '접함' }, // 접함은 제외
+  ];
+  assert.deepEqual(zonesFrom(landuses), ['제2종일반주거지역']);
+});
