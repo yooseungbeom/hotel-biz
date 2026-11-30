@@ -8,7 +8,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write # 실거래 누적 데이터(data/trades) 자동 커밋
   pages: write
   id-token: write
 
@@ -49,6 +49,25 @@ jobs:
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         run: node collector/inbound.mjs
+      - name: 숙박시설 실거래가 수집 (증분)
+        continue-on-error: true
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+        run: node collector/trades.mjs
+      - name: 공매·학교 수집
+        continue-on-error: true
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+        run: |
+          node collector/onbid.mjs
+          node collector/schools.mjs
+      - name: 누적 데이터 커밋 (실거래 증분)
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/trades data/trades-state.json data/schools 2>/dev/null || true
+          git diff --cached --quiet || { git commit -m "data: 실거래·학교 누적 갱신 [skip ci]" && git push; }
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
