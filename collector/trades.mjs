@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { loadServiceKey } from './config.mjs';
-import { parseTrades, normalizeTrade, lawdCodes, planMonths } from './trades-lib.mjs';
+import { parseTrades, normalizeTrade, lawdCodes, planMonths, mergeTrades } from './trades-lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // 누적 저장소는 repo에 커밋되는 data/trades (web/data는 gitignore·CI 재생성이라 누적 불가)
@@ -53,26 +53,26 @@ const doneMonths = new Set();
 let calls = 0;
 let quota = false;
 
+const failedCodes = new Set(); // 재시도 후에도 실패한 시군구 — 그 코드의 기존 데이터는 유지
 outer: for (const ym of months) {
-  let okAll = true;
   for (const lawd of codes) {
-    if (calls >= BUDGET) { okAll = false; break outer; }
+    if (calls >= BUDGET) break outer; // 예산 소진: 이 달은 미완료
     calls++;
     let items;
-    try { items = await fetchMonth(lawd, ym); } catch { quota = true; okAll = false; break outer; }
-    if (items === null) { okAll = false; continue; }
+    try { items = await fetchMonth(lawd, ym); } catch { quota = true; break outer; }
+    if (items === null) { failedCodes.add(lawd); continue; }
     const meta = nameByCode[lawd];
     for (const it of items) collected.push({ sido: meta.sido, item: { ...it, sgg: meta.name } });
   }
-  if (okAll) doneMonths.add(ym);
+  doneMonths.add(ym); // 한 시군구 상시 실패가 달 전체 갱신을 막지 않게
 }
-console.log(`호출 ${calls}건, 수집 ${collected.length}건, 완료 월: ${[...doneMonths].join(',') || '없음'}${quota ? ' (한도 도달)' : ''}`);
+console.log(`호출 ${calls}건, 수집 ${collected.length}건, 완료 월: ${[...doneMonths].join(',') || '없음'}` +
+  `${failedCodes.size ? `, 실패 시군구 ${[...failedCodes].join(',')}` : ''}${quota ? ' (한도 도달)' : ''}`);
 
-// 시도별 병합: 이번에 "완료된 월"의 기존 항목은 교체, 나머지는 유지
+// 시도별 병합 (mergeTrades: 완료 월 교체, 실패 시군구는 기존 유지)
 mkdirSync(OUT_DIR, { recursive: true });
 const bySido = new Map();
 for (const { sido, item } of collected) {
-  if (!doneMonths.has(item.ym.replace('-', ''))) continue; // 불완전 월은 반영하지 않음
   if (!bySido.has(sido)) bySido.set(sido, []);
   bySido.get(sido).push(item);
 }
@@ -81,8 +81,7 @@ for (const r of rows) allSidos.add(r.sido);
 for (const sido of allSidos) {
   const path = join(OUT_DIR, `${sido}.json`);
   const prev = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).items || [] : [];
-  const kept = prev.filter((it) => !doneMonths.has(it.ym.replace('-', '')));
-  const items = [...kept, ...(bySido.get(sido) || [])].sort((a, b) => b.ym.localeCompare(a.ym));
+  const items = mergeTrades(prev, bySido.get(sido) || [], doneMonths, failedCodes);
   if (!items.length && !existsSync(path)) continue;
   writeFileSync(path, JSON.stringify({ updated: new Date().toISOString(), items }));
 }

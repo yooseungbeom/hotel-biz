@@ -53,6 +53,14 @@ export function lawdCodes(rows) {
     .map((r) => r.code);
 }
 
+/** 시도 파일 병합: doneMonths(YYYYMM)는 새 데이터로 교체, 단 failedCodes 시군구의 기존 행은 유지 */
+export function mergeTrades(prevItems, freshItems, doneMonths, failedCodes = new Set()) {
+  const ymKey = (t) => t.ym.replace('-', '');
+  const kept = prevItems.filter((t) => !doneMonths.has(ymKey(t)) || failedCodes.has(t.sggCd));
+  const added = freshItems.filter((t) => doneMonths.has(ymKey(t)) && !failedCodes.has(t.sggCd));
+  return [...kept, ...added].sort((a, b) => b.ym.localeCompare(a.ym));
+}
+
 const ymAdd = (ym, delta) => {
   const y = Math.floor(ym / 100);
   const m = (ym % 100) - 1 + delta;

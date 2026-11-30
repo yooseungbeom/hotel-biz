@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseTrades, normalizeTrade, lawdCodes, planMonths } from '../collector/trades-lib.mjs';
+import { parseTrades, normalizeTrade, lawdCodes, planMonths, mergeTrades } from '../collector/trades-lib.mjs';
 import { SIDO_BY_PREFIX } from '../collector/visitors-lib.mjs';
 
 const XML = `<?xml version="1.0"?><response><header><resultCode>000</resultCode></header><body><items>
@@ -52,6 +52,18 @@ test('lawdCodes: 구가 있는 시의 시 전체 행은 제외, 세종 1건·전
   assert.ok(codes.includes('41111'));
   assert.ok(codes.includes('36110'));
   assert.ok(codes.includes('29110'));
+});
+
+test('mergeTrades: 갱신된 월은 교체하되 실패한 시군구의 기존 데이터는 유지', () => {
+  const prev = [
+    { sggCd: 'A', ym: '2026-10', amountManwon: 1 },
+    { sggCd: 'B', ym: '2026-10', amountManwon: 2 }, // B는 이번에 실패 → 유지돼야
+    { sggCd: 'A', ym: '2026-08', amountManwon: 3 }, // 갱신 대상 아닌 월 → 유지
+  ];
+  const fresh = [{ sggCd: 'A', ym: '2026-10', amountManwon: 10 }];
+  const out = mergeTrades(prev, fresh, new Set(['202610']), new Set(['B']));
+  const key = (t) => `${t.sggCd}|${t.ym}|${t.amountManwon}`;
+  assert.deepEqual(out.map(key).sort(), ['A|2026-08|3', 'A|2026-10|10', 'B|2026-10|2']);
 });
 
 test('SIDO_BY_PREFIX: 2026 통합 전남광주의 새 접두사 12 포함', () => {
