@@ -69,49 +69,40 @@ test('worker: 업스트림 한도초과(returnReasonCode 22)는 502 quota', asyn
   assert.equal((await res.json()).error, 'quota');
 });
 
+test('worker: Origin 헤더 없는 요청(스크립트·curl)은 403', async () => {
+  const res = await handleRequest(req('/bldg?sigunguCd=44131&bjdongCd=10100&bun=0012&ji=0003', null), ENV, async () => hubJson([]));
+  assert.equal(res.status, 403);
+});
+
 test('worker: 필수 파라미터 누락은 400', async () => {
   const res = await handleRequest(req('/bldg?bjdongCd=10100'), ENV, async () => hubJson([]));
   assert.equal(res.status, 400);
 });
 
-test('worker: /expos는 전유 레코드만 반환', async () => {
+test('worker: /expos는 전유공용면적 API에서 전유 레코드만, 동·호 파라미터 전달', async () => {
   const items = [
-    { dongNm: '101동', hoNm: '202호', area: 84.9, mainPurpsCdNm: '아파트', exposPubuseGbCdNm: '전유' },
-    { dongNm: '101동', hoNm: '계단', area: 10, mainPurpsCdNm: '계단실', exposPubuseGbCdNm: '공용' },
+    { dongNm: '102동', hoNm: '301', area: 59.96, mainPurpsCdNm: '아파트', exposPubuseGbCdNm: '전유' },
+    { dongNm: '102동', hoNm: '301', area: 0.6, mainPurpsCdNm: '부대시설', exposPubuseGbCdNm: '공용' },
   ];
-  const fetchImpl = async (url) => {
-    assert.match(String(url), /getBrExposInfo/);
-    return hubJson(items);
-  };
-  const res = await handleRequest(req('/expos?sigunguCd=44131&bjdongCd=10100&bun=0012&ji=0003'), ENV, fetchImpl);
+  let called = '';
+  const fetchImpl = async (url) => { called = String(url); return hubJson(items); };
+  const res = await handleRequest(req(`/expos?sigunguCd=11710&bjdongCd=10100&bun=0019&ji=0000&dongNm=${encodeURIComponent('102동')}&hoNm=301`), ENV, fetchImpl);
   const body = await res.json();
+  assert.match(called, /getBrExposPubuseAreaInfo/);
+  assert.match(called, /hoNm=301/);
+  assert.match(called, /dongNm=102%EB%8F%99/);
   assert.equal(body.items.length, 1);
-  assert.equal(body.items[0].hoNm, '202호');
+  assert.equal(body.items[0].area, 59.96);
 });
 
-test('worker: /landuse는 브이월드 응답을 {name,code,rel}로 추림', async () => {
-  const vw = {
-    landUses: {
-      field: [
-        { prposAreaDstrcCodeNm: '제2종일반주거지역', prposAreaDstrcCode: 'UQA122', cnflcAtNm: '포함', manageNo: 'x' },
-        { prposAreaDstrcCodeNm: '상대보호구역', prposAreaDstrcCode: 'UE', cnflcAtNm: '포함' },
-      ],
-    },
-  };
-  const fetchImpl = async (url) => {
-    assert.match(String(url), /getLandUseAttr/);
-    assert.match(String(url), /pnu=4413110100100120003/);
-    return new Response(JSON.stringify(vw), { status: 200 });
-  };
-  const res = await handleRequest(req('/landuse?pnu=4413110100100120003'), ENV, fetchImpl);
+test('worker: /expos 동·호 없이 대단지면 needUnit', async () => {
+  const fetchImpl = async () => new Response(JSON.stringify({
+    response: { header: { resultCode: '00' }, body: { items: { item: [] }, totalCount: 39746 } },
+  }));
+  const res = await handleRequest(req('/expos?sigunguCd=11710&bjdongCd=10100&bun=0019&ji=0000'), ENV, fetchImpl);
   const body = await res.json();
-  assert.equal(body.items.length, 2);
-  assert.deepEqual(body.items[0], { name: '제2종일반주거지역', code: 'UQA122', rel: '포함' });
-});
-
-test('worker: /landuse pnu 누락은 400', async () => {
-  const res = await handleRequest(req('/landuse'), ENV, async () => new Response('{}'));
-  assert.equal(res.status, 400);
+  assert.equal(body.needUnit, true);
+  assert.equal(body.total, 39746);
 });
 
 test('worker: OPTIONS 프리플라이트는 204 + 허용 헤더', async () => {

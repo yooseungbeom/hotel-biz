@@ -1,5 +1,6 @@
 // hotel-biz 매물 분석용 프록시 Worker
-// data.go.kr 키를 숨긴 채 건축물대장(건축HUB)·토지이용계획을 중계한다.
+// data.go.kr 키를 숨긴 채 건축물대장(건축HUB)만 중계한다.
+// (토지이용계획·지오코딩은 브이월드 공개 키로 브라우저에서 JSONP 직접 호출 — 브이월드가 Cloudflare 출발 요청을 거부함)
 const HUB_BASE = 'https://apis.data.go.kr/1613000/BldRgstHubService';
 
 const BLDG_FIELDS = [
@@ -10,7 +11,7 @@ const BLDG_FIELDS = [
 const EXPOS_FIELDS = ['dongNm', 'hoNm', 'flrNoNm', 'area', 'mainPurpsCdNm', 'exposPubuseGbCdNm'];
 
 function allowedOrigin(origin) {
-  if (!origin) return null; // Origin 없는 직접 호출(스모크 테스트)은 통과하되 ACAO 미부여
+  if (!origin) return false; // 브라우저 밖(스크립트·curl) 호출 차단 — 일일 쿼터 보호
   if (origin === 'https://yooseungbeom.github.io') return origin;
   if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
   return false;
@@ -52,7 +53,7 @@ async function callHub(op, params, env, fetchImpl) {
   }
   let items = data?.response?.body?.items?.item ?? [];
   if (!Array.isArray(items)) items = [items];
-  return { items };
+  return { items, total: Number(data?.response?.body?.totalCount || items.length) };
 }
 
 export async function handleRequest(request, env, fetchImpl = fetch) {
@@ -72,32 +73,21 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
       if (!v) return json({ error: 'bad_request', missing: k }, 400, allow);
       params[k] = v;
     }
-    const op = url.pathname === '/bldg' ? 'getBrTitleInfo' : 'getBrExposInfo';
-    const r = await callHub(op, params, env, fetchImpl);
-    if (r.error) return json(r, 502, allow);
-    let items = r.items;
-    if (url.pathname === '/expos') {
-      items = items.filter((i) => String(i.exposPubuseGbCdNm || '').includes('전유'));
-      items = items.map((i) => pick(i, EXPOS_FIELDS));
-    } else {
-      items = items.map((i) => pick(i, BLDG_FIELDS));
+    if (url.pathname === '/bldg') {
+      const r = await callHub('getBrTitleInfo', params, env, fetchImpl);
+      if (r.error) return json(r, 502, allow);
+      return json({ items: r.items.map((i) => pick(i, BLDG_FIELDS)) }, 200, allow);
     }
-    return json({ items }, 200, allow);
-  }
-
-  if (url.pathname === '/landuse') {
-    const pnu = q.get('pnu');
-    if (!pnu) return json({ error: 'bad_request', missing: 'pnu' }, 400, allow);
-    // 브이월드 국토정보 API — 키가 공개 전제(도메인 바인딩)라 secret 아님 (2026-11-30 probe로 검증)
-    const VWORLD_KEY = '2DAE8072-65BE-48FB-BB10-9024ED291767';
-    const vurl = `https://api.vworld.kr/ned/data/getLandUseAttr?key=${VWORLD_KEY}&pnu=${encodeURIComponent(pnu)}&format=json&numOfRows=100&domain=yooseungbeom.github.io`;
-    const res = await fetchImpl(vurl);
-    let data;
-    try { data = JSON.parse(await res.text()); } catch { return json({ error: 'upstream', detail: 'parse' }, 502, allow); }
-    let fields = data?.landUses?.field ?? [];
-    if (!Array.isArray(fields)) fields = [fields];
-    const items = fields.map((f) => ({ name: f.prposAreaDstrcCodeNm, code: f.prposAreaDstrcCode, rel: f.cnflcAtNm }));
-    return json({ items }, 200, allow);
+    // /expos — 전유공용면적(getBrExposPubuseAreaInfo). 전유부(getBrExposInfo)에는 면적이 없음(2026-12-01 실호출 확인).
+    // 대단지는 한 지번 수만 행 → 동·호(dongNm '102동', hoNm '301')로 좁혀야 함.
+    for (const k of ['dongNm', 'hoNm']) if (q.get(k)) params[k] = q.get(k);
+    const r = await callHub('getBrExposPubuseAreaInfo', params, env, fetchImpl);
+    if (r.error) return json(r, 502, allow);
+    const items = r.items
+      .filter((i) => String(i.exposPubuseGbCdNm || '').includes('전유'))
+      .map((i) => pick(i, EXPOS_FIELDS));
+    const needUnit = !params.hoNm && r.total > 100;
+    return json({ items: needUnit ? [] : items, needUnit, total: r.total }, 200, allow);
   }
 
   return json({ error: 'not_found' }, 404, allow);

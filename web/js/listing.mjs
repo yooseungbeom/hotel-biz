@@ -2,7 +2,7 @@
 import { vworldKey, zoneAt, jsonp } from './vworld.mjs';
 import {
   geocode, fetchBldg, toPermitBldg, fetchExpos, fetchLanduse,
-  zonesFrom, nearestSchoolM, tradesNear, onbidNear, isEupMyeon,
+  zonesFrom, nearestSchoolM, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText, normalizeUnit,
 } from './listing-lib.mjs';
 import { judgePermits } from './permit.mjs';
 import { fmtWon } from './format.mjs';
@@ -53,10 +53,10 @@ function renderVerdicts(verdicts) {
   $('listing-result').hidden = false;
 }
 
-function judgeAndRender(bldg, unitArea) {
+function judgeAndRender(bldg, unitArea, unitUse = null) {
   const verdicts = judgePermits({
     zones: ctx.zones, landuses: ctx.landuses, schoolDistM: ctx.schoolDistM,
-    bldg, unitArea, isEupMyeon: ctx.eupMyeon,
+    bldg, unitArea, unitUse, isEupMyeon: ctx.eupMyeon,
   });
   renderVerdicts(verdicts);
 }
@@ -72,27 +72,39 @@ function renderBldg(rec) {
   $('listing-bldg').hidden = false;
 }
 
+let reqSeq = 0; // 연속 조회 시 이전 비동기 결과가 덮어쓰지 않게
+
 function useRecord(rec) {
   renderBldg(rec);
   const bldg = toPermitBldg(rec);
-  if (bldg.isCollective) {
-    // 호 단위 전유면적 필요 (도시민박 230㎡ 판정)
-    fetchExpos(ctx.geo).then((units) => {
-      if (!units.length) return judgeAndRender(bldg, null);
-      const sel = document.createElement('select');
-      sel.innerHTML = units.map((u, i) =>
-        `<option value="${i}">${esc(`${u.dongNm || ''} ${u.hoNm || ''} ${u.area}㎡ ${u.mainPurpsCdNm || ''}`.trim())}</option>`).join('');
-      const box = $('expos-pick');
-      box.innerHTML = '<span class="hint">판정할 호(전유부) 선택: </span>';
-      box.appendChild(sel);
-      box.hidden = false;
-      const apply = () => judgeAndRender(bldg, Number(units[sel.value]?.area) || null);
-      sel.addEventListener('change', apply);
-      apply();
-    });
-  } else {
-    judgeAndRender(bldg, null);
-  }
+  const box = $('expos-pick');
+  box.hidden = true;
+  if (!bldg.isCollective) { judgeAndRender(bldg, null); return; }
+
+  // 집합건물: 호 단위 전유면적·용도 필요 (도시민박 230㎡ 판정)
+  judgeAndRender(bldg, null);
+  box.innerHTML = `
+    <span class="hint">아파트·다세대는 판정할 호를 입력하세요: </span>
+    <input id="unit-dong" placeholder="동 (예: 102)" style="width:90px" />
+    <input id="unit-ho" placeholder="호 (예: 301)" style="width:90px" />
+    <button class="btn" id="unit-go" type="button">호 조회</button>
+    <span class="note" id="unit-msg"></span>`;
+  box.hidden = false;
+  const load = async () => {
+    const seq = ++reqSeq;
+    const unit = normalizeUnit($('unit-dong').value, $('unit-ho').value);
+    $('unit-msg').textContent = '조회 중…';
+    const r = await fetchExpos(ctx.geo, unit.hoNm ? unit : null);
+    if (seq !== reqSeq) return;
+    if (r.error) { $('unit-msg').textContent = '전유부 조회 실패 — 잠시 후 다시 시도하세요.'; return; }
+    if (r.needUnit) { $('unit-msg').textContent = '세대가 많은 단지입니다 — 동·호를 입력해 주세요.'; return; }
+    if (!r.items.length) { $('unit-msg').textContent = '해당 호를 찾지 못했습니다 — 동·호 표기를 확인하세요.'; return; }
+    const u = r.items[0];
+    $('unit-msg').textContent = `${u.dongNm || ''} ${u.hoNm || ''} · 전유 ${u.area}㎡ · ${u.mainPurpsCdNm || ''}`;
+    judgeAndRender(bldg, Number(u.area) || null, u.mainPurpsCdNm || null);
+  };
+  $('unit-go').addEventListener('click', load);
+  load(); // 소규모 다세대는 동·호 없이도 바로 나옴
 }
 
 async function analyze() {
@@ -104,7 +116,7 @@ async function analyze() {
   $('expos-pick').hidden = true;
 
   const key = vworldKey();
-  ctx = { zones: [], landuses: null, schoolDistM: null, eupMyeon: false, geo: null };
+  ctx = { zones: [], landuses: null, schoolDistM: null, eupMyeon: eupMyeonFromText(addr), geo: null };
 
   const geo = key ? await geocode(addr, key, jsonp) : null;
   if (!geo) {

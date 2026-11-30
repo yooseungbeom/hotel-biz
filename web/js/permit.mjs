@@ -1,19 +1,39 @@
 // 숙박업종 인허가 가능성 판정 (참고용 — 최종 확인은 지자체)
 // 근거: 국토계획법 시행령 별표(용도지역별 건축제한), 교육환경법 제9조 제27호,
-// 관광진흥법 시행령(외국인관광 도시민박업), 농어촌정비법(농어촌민박).
+// 관광진흥법 시행령(외국인관광 도시민박업), 농어촌정비법(농어촌민박), 공중위생관리법 제3조의2(영업 승계).
 
-// 용도지역명 → 숙박시설(모텔·호텔·호스텔) 건축 가/부. 출처: 국토계획법 시행령 별표 7~22
-// cond = 지자체 도시계획조례 위임(근린상업·준주거는 조례, 계획관리는 별표20 네거티브+조례)
+// 용도지역 → 숙박시설 종류별 신축(용도변경 포함) 가부.
+// general=일반숙박(모텔·여관), living=생활숙박, tourist=관광숙박(호텔·호스텔 — 건축법 시행령 별표1 제15호 다목)
+// cond = 조례 위임·이격거리 조건 등으로 지자체 확인 필요. 확신이 없는 행은 단정(ok/no) 대신 cond.
 export const ZONE_RULES = [
-  { re: /중심상업|일반상업|유통상업/, lodging: 'ok', urban: true },
-  { re: /근린상업|준주거|계획관리/, lodging: 'cond', urban: true },
-  { re: /전용주거|일반주거|준공업|전용공업|일반공업|생산녹지|보전녹지|자연녹지|농림|자연환경보전|보전관리|생산관리/, lodging: 'no', urban: true },
+  { re: /중심상업|일반상업/, general: 'cond', living: 'cond', tourist: 'ok',
+    src: '시행령 별표8·9 — 일반·생활숙박은 주거지역에서 조례로 정한 거리 밖 등 조건부', note: '주거지역 이격거리(조례)' },
+  { re: /근린상업/, general: 'cond', living: 'cond', tourist: 'cond', src: '시행령 별표10 — 숙박시설 조례·이격 조건', note: '조례·이격 조건' },
+  { re: /유통상업/, general: 'no', living: 'no', tourist: 'cond', src: '시행령 별표11 — 숙박시설 건축 제한(관광숙박은 조례 확인)', note: '조례 확인' },
+  { re: /준주거/, general: 'no', living: 'cond', tourist: 'cond', src: '시행령 별표7 — 숙박시설 원칙 불가, 생활숙박 이격 조건·관광숙박 조례', note: '조례·이격 조건' },
+  { re: /계획관리/, general: 'cond', living: 'cond', tourist: 'cond', src: '시행령 별표20 — 숙박시설 조례 허용(면적·층수 제한)', note: '조례(면적·층수 제한)' },
+  { re: /자연녹지/, general: 'no', living: 'no', tourist: 'cond', src: '시행령 별표17 — 관광지·관광단지 안 관광숙박만 조례 허용', note: '관광지·관광단지 내 조례' },
+  { re: /전용주거|일반주거|준공업|전용공업|일반공업|생산녹지|보전녹지|농림|자연환경보전|보전관리|생산관리/, general: 'no', living: 'no', tourist: 'no',
+    src: '시행령 별표2~6·12~16·18·19·21·22 — 숙박시설 건축 불가', note: '' },
 ];
+const NO_RULE = { general: 'no', living: 'no', tourist: 'no', src: '', note: '' };
+
+/** 용도지역명 → {general, living, tourist} */
+export function zoneRule(zone) {
+  const r = ZONE_RULES.find((x) => x.re.test(zone)) || NO_RULE;
+  return { general: r.general, living: r.living, tourist: r.tourist };
+}
+const ruleMeta = (zone) => ZONE_RULES.find((x) => x.re.test(zone)) || NO_RULE;
+
 // 도시민박은 '도시지역'(주거·상업·공업·녹지) 요건 — 관리·농림·자연환경보전은 비도시
 const NON_URBAN = /관리지역|농림지역|자연환경보전지역/;
+const HOUSE_RE = /단독주택|공동주택|아파트|연립|다세대|다가구|주택/;
+const DETACHED_RE = /단독주택|다가구/; // 건축법상 다가구주택은 단독주택의 일종
+const GREEN_RE = /녹지지역/;
 
 const RANK = { no: 0, unknown: 1, cond: 2, ok: 3 };
 const minV = (...vs) => vs.reduce((a, b) => (RANK[a] <= RANK[b] ? a : b));
+const VLABEL = { ok: '가능', cond: '조건부', no: '불가' };
 
 export function protectionVerdict(landuses, schoolDistM) {
   const names = (landuses || []).map((l) => l.name || '');
@@ -22,73 +42,83 @@ export function protectionVerdict(landuses, schoolDistM) {
   if (schoolDistM == null) return { level: 'unknown', official: false };
   if (schoolDistM <= 50) return { level: 'abs', official: false };
   if (schoolDistM <= 200) return { level: 'rel', official: false };
+  if (schoolDistM <= 300) return { level: 'near', official: false }; // 좌표는 학교 중심점 — 부지 크기만큼 여유
   return { level: 'none', official: false };
 }
 
-function zoneVerdictLodging(zones) {
-  if (!zones?.length) return { v: 'unknown', reason: '용도지역을 확인하지 못했습니다.' };
-  let best = 'no';
-  let name = zones[0];
-  for (const z of zones) {
-    const rule = ZONE_RULES.find((r) => r.re.test(z));
-    const v = rule ? rule.lodging : 'no';
-    if (RANK[v] > RANK[best]) { best = v; name = z; }
+/** 용도지역 판정 (kind: general|living|tourist) */
+function zoneVerdict(zones, kind) {
+  if (!zones?.length) return { v: 'unknown', reasons: ['용도지역을 확인하지 못했습니다 — 토지이음에서 확인하세요.'] };
+  const per = zones.map((z) => ({ z, v: zoneRule(z)[kind], meta: ruleMeta(z) }));
+  const distinct = new Set(per.map((p) => p.v));
+  const reasons = per.map((p) =>
+    `${p.z}: 신축·용도변경 ${VLABEL[p.v]}${p.meta.note ? ` — ${p.meta.note}` : ''}${p.meta.src ? ` (${p.meta.src.split(' — ')[0]})` : ''}`);
+  if (distinct.size > 1) {
+    reasons.push('필지가 복수 용도지역에 걸쳐 있습니다 — 과반 면적이 속한 지역 기준이 적용될 수 있어 지자체 확인이 필요합니다(국토계획법 제84조).');
+    return { v: 'cond', reasons };
   }
-  const msg = {
-    ok: `${name}: 숙박시설 건축 가능 지역입니다.`,
-    cond: `${name}: 숙박시설은 지자체 도시계획조례 확인이 필요합니다(국토계획법 시행령 별표).`,
-    no: `${name}: 숙박시설 건축이 제한되는 용도지역입니다.`,
-  }[best];
-  return { v: best, reason: msg };
+  return { v: per[0].v, reasons };
 }
 
-const HOUSE_RE = /단독주택|공동주택|아파트|연립|다세대|다가구|주택/;
-
-function lodgingJudge(input, prot) {
+function lodgingJudge(input, prot, kind) {
   const { zones, bldg } = input;
-  const reasons = [];
-  const zv = zoneVerdictLodging(zones);
-  reasons.push(zv.reason);
+  const zv = zoneVerdict(zones, kind);
+  const reasons = [...zv.reasons];
   let v = zv.v;
+  const isLodging = bldg.mainUse.includes('숙박');
 
-  if (bldg.mainUse.includes('숙박')) reasons.push(`건물 주용도 '${bldg.mainUse}' — 숙박시설 용도입니다.`);
-  else { v = minV(v, 'cond'); reasons.push(`건물 주용도 '${bldg.mainUse}' — 숙박시설로 용도변경이 전제됩니다.`); }
+  if (isLodging) {
+    reasons.push(`건물 주용도 '${bldg.mainUse}' — 이미 숙박시설 용도입니다.`);
+    if (v === 'no') {
+      // 용도지역 제한은 신축·용도변경 규제 — 적법한 기존 숙박시설은 영업 승계·신고 경로가 있음
+      v = 'cond';
+      reasons.push('신규 건축·용도변경은 불가한 지역이지만, 적법한 기존 숙박시설은 영업 승계(공중위생관리법 제3조의2)·신고 가능성이 있습니다 — 기존 영업신고 이력과 위반 여부를 확인하세요.');
+    }
+  } else {
+    v = minV(v, 'cond');
+    reasons.push(`건물 주용도 '${bldg.mainUse}' — 숙박시설로 용도변경이 전제됩니다.`);
+  }
 
   if (prot.level === 'abs') {
     v = minV(v, 'no');
     reasons.push(prot.official
-      ? '절대보호구역(토지이용계획 공식 표기) — 숙박업 불가(교육환경법 제9조).'
-      : '학교 출입문 50m 이내로 추정(직선거리 근사) — 절대보호구역이면 숙박업 불가.');
+      ? '절대보호구역(토지이용계획 공식 표기) — 숙박업 불가(교육환경법 제9조). 기존 영업 승계 허용 여부는 교육청 확인.'
+      : '학교 50m 이내로 추정(직선거리 근사) — 절대보호구역이면 숙박업 불가.');
   } else if (prot.level === 'rel') {
     v = minV(v, 'cond');
     reasons.push(prot.official
       ? '상대보호구역(토지이용계획 공식 표기) — 교육청 심의 통과 시에만 가능.'
-      : '학교 경계 200m 이내로 추정(직선거리 근사) — 상대보호구역이면 교육청 심의 대상.');
+      : '학교 200m 이내로 추정(직선거리 근사) — 상대보호구역이면 교육청 심의 대상.');
+  } else if (prot.level === 'near') {
+    v = minV(v, 'cond');
+    reasons.push('학교 200~300m(직선거리 근사) — 학교 경계 기준으로는 상대보호구역일 수 있습니다. 토지이음에서 확인하세요.');
   } else if (prot.level === 'unknown') {
     reasons.push('교육환경보호구역 여부를 확인하지 못했습니다 — 토지이음에서 확인하세요.');
+  } else {
+    reasons.push('교육환경보호구역 공식 표기 없음, 초중고 300m 밖(직선거리 근사 · 유치원 미반영).');
   }
   return { v, reasons };
 }
 
 export function judgePermits(input) {
-  const { zones, landuses, schoolDistM, bldg, unitArea, isEupMyeon } = input;
+  const { zones, landuses, schoolDistM, bldg, unitArea, unitUse, isEupMyeon } = input;
   const prot = protectionVerdict(landuses, schoolDistM);
   const metas = [
-    { biz: 'motel', label: '모텔·호텔(일반숙박업)' },
-    { biz: 'living', label: '생활숙박업' },
-    { biz: 'hostel', label: '호스텔업' },
+    { biz: 'motel', label: '모텔·여관(일반숙박업)', kind: 'general' },
+    { biz: 'living', label: '생활숙박업', kind: 'living' },
+    { biz: 'hostel', label: '호스텔·호텔(관광숙박업)', kind: 'tourist' },
     { biz: 'urbanstay', label: '도시민박(외국인관광)' },
     { biz: 'ruralstay', label: '농어촌민박' },
   ];
 
-  return metas.map(({ biz, label }) => {
+  return metas.map(({ biz, label, kind }) => {
     if (!bldg) return { biz, label, verdict: 'unknown', reasons: ['건축물대장을 조회하지 못했습니다 — 건물 정보를 직접 입력해 주세요.'] };
 
     let v;
     const reasons = [];
 
-    if (biz === 'motel' || biz === 'living' || biz === 'hostel') {
-      const r = lodgingJudge(input, prot);
+    if (kind) {
+      const r = lodgingJudge(input, prot, kind);
       v = r.v;
       reasons.push(...r.reasons);
       if (biz === 'living') {
@@ -97,19 +127,26 @@ export function judgePermits(input) {
       }
       if (biz === 'hostel') reasons.push('호스텔업 등록기준(욕실·외국인 안내체계 등)은 체크리스트로 확인하세요(관광진흥법).');
     } else if (biz === 'urbanstay') {
+      const use = unitUse || bldg.mainUse; // 집합건물은 선택한 호의 용도 우선
       const area = bldg.isCollective ? unitArea : bldg.totArea;
-      if (!HOUSE_RE.test(bldg.mainUse)) { v = 'no'; reasons.push(`'${bldg.mainUse}'는 도시민박 대상 주택(단독·다가구·아파트·연립·다세대)이 아닙니다.`); }
+      if (!HOUSE_RE.test(use)) { v = 'no'; reasons.push(`'${use}'는 도시민박 대상 주택(단독·다가구·아파트·연립·다세대)이 아닙니다.`); }
       else if (area == null) { v = 'unknown'; reasons.push('판정에 필요한 전유면적을 확인하지 못했습니다.'); }
       else if (area >= 230) { v = 'no'; reasons.push(`연면적 ${area}㎡ — 230㎡ 미만 요건을 초과합니다(공동주택은 세대 전유면적 기준).`); }
-      else if (zones?.some((z) => NON_URBAN.test(z))) { v = 'no'; reasons.push('비도시지역(관리·농림·자연환경보전) — 도시민박은 도시지역 전용입니다.'); }
-      else { v = 'ok'; reasons.push(`주택(${bldg.mainUse}) ${area}㎡ — 면적·주택 요건 충족.`); }
-      if (v === 'ok') reasons.push('실거주(전입신고)·개인 명의·공동주택 주민동의 요건은 체크리스트로 확인하세요.');
+      else if (!zones?.length) { v = 'cond'; reasons.push(`주택(${use}) ${area}㎡ — 면적·주택 요건 충족. 도시지역 여부는 확인하지 못했습니다.`); }
+      else if (zones.some((z) => NON_URBAN.test(z))) { v = 'no'; reasons.push('비도시지역(관리·농림·자연환경보전) — 도시민박은 도시지역 전용입니다.'); }
+      else { v = 'ok'; reasons.push(`주택(${use}) ${area}㎡ — 면적·주택 요건 충족.`); }
+      if (v === 'ok' || v === 'cond') reasons.push('실거주(전입신고)·개인 명의·공동주택 주민동의 요건은 체크리스트로 확인하세요.');
     } else {
-      // ruralstay
-      if (!isEupMyeon) { v = 'no'; reasons.push('읍·면 지역이 아닙니다 — 농어촌민박은 농어촌(읍·면) 전용입니다.'); }
-      else if (!bldg.mainUse.includes('단독주택')) { v = 'no'; reasons.push(`'${bldg.mainUse}' — 농어촌민박은 단독주택만 가능합니다.`); }
+      // ruralstay — 농어촌: 읍·면 전역 + 동 지역 중 녹지지역(농업농촌식품산업기본법 제3조)
+      const inGreen = zones?.some((z) => GREEN_RE.test(z));
+      if (isEupMyeon == null && !inGreen) { v = 'unknown'; reasons.push('읍·면 여부를 확인하지 못했습니다.'); }
+      else if (!isEupMyeon && !inGreen) { v = 'no'; reasons.push('농어촌(읍·면 또는 동 지역 녹지지역)이 아닙니다.'); }
+      else if (!DETACHED_RE.test(bldg.mainUse)) { v = 'no'; reasons.push(`'${bldg.mainUse}' — 농어촌민박은 단독주택(다가구 포함)만 가능합니다.`); }
       else if (bldg.totArea >= 230) { v = 'no'; reasons.push(`연면적 ${bldg.totArea}㎡ — 230㎡ 미만 요건 초과.`); }
-      else { v = 'cond'; reasons.push('읍·면 단독주택 230㎡ 미만 — 실거주 등 세부요건은 지자체 확인 필요(농어촌정비법).'); }
+      else {
+        v = 'cond';
+        reasons.push(`${isEupMyeon ? '읍·면' : '동 지역 녹지지역'} 단독주택 230㎡ 미만 — 실거주 등 세부요건은 지자체 확인 필요(농어촌정비법).`);
+      }
     }
 
     if (bldg.violation) {

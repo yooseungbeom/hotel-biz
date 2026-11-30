@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   geocode, fetchBldg, pickBldgRecord, toPermitBldg, nearestSchoolM,
-  tradesNear, isEupMyeon, zonesFrom, fetchLanduse,
+  tradesNear, isEupMyeon, zonesFrom, fetchLanduse, eupMyeonFromText, normalizeUnit, fetchExpos,
 } from '../web/js/listing-lib.mjs';
 
 const geoResp = (over = {}) => ({
@@ -103,6 +103,35 @@ test('tradesNear: 같은 시군구 최근 N건 + ㎡당가 중앙값', () => {
   assert.equal(r.list.length, 2);
   assert.equal(r.list[0].ym, '2026-10');
   assert.equal(r.medianUnitPrice, 200); // null 제외한 [100,300,200] 중앙값
+});
+
+test('normalizeUnit: 동은 "동" 붙이고 호는 "호" 뗌', () => {
+  assert.deepEqual(normalizeUnit('102', '301호'), { dongNm: '102동', hoNm: '301' });
+  assert.deepEqual(normalizeUnit('102동', ' 301 '), { dongNm: '102동', hoNm: '301' });
+  assert.deepEqual(normalizeUnit('', '201'), { dongNm: '', hoNm: '201' });
+  assert.deepEqual(normalizeUnit('A', 'B101'), { dongNm: 'A동', hoNm: 'B101' });
+});
+
+test('fetchExpos: 동·호를 쿼리로 넘기고 needUnit을 전달', async () => {
+  let called = '';
+  const r = await fetchExpos({ sigunguCd: '11710', bjdongCd: '10100', bun: '0019', ji: '0000' }, { dongNm: '102동', hoNm: '301' },
+    async (url) => { called = url; return new Response(JSON.stringify({ items: [{ hoNm: '301', area: 59.96 }], needUnit: false })); });
+  assert.match(called, /dongNm=102%EB%8F%99/);
+  assert.match(called, /hoNm=301/);
+  assert.equal(r.items[0].area, 59.96);
+  assert.equal(r.needUnit, false);
+});
+
+test('fetchExpos: 실패하면 빈 결과', async () => {
+  const r = await fetchExpos({ sigunguCd: '1', bjdongCd: '1', bun: '1', ji: '1' }, null, async () => new Response('x', { status: 502 }));
+  assert.deepEqual(r, { items: [], needUnit: false, error: true });
+});
+
+test('eupMyeonFromText: 읍면이면 true, 동이면 false, 모르면 null', () => {
+  assert.equal(eupMyeonFromText('양양군 서면 오색리 1'), true);
+  assert.equal(eupMyeonFromText('천안시 동남구 신부동 462-1'), false);
+  assert.equal(eupMyeonFromText('세종대로 110'), null);
+  assert.equal(eupMyeonFromText(''), null);
 });
 
 test('isEupMyeon: 읍·면 판별', () => {

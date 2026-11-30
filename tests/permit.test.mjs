@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { judgePermits, protectionVerdict, ZONE_RULES } from '../web/js/permit.mjs';
+import { judgePermits, protectionVerdict, ZONE_RULES, zoneRule } from '../web/js/permit.mjs';
 
 const BIZ = ['motel', 'living', 'hostel', 'urbanstay', 'ruralstay'];
 const by = (verdicts, biz) => verdicts.find((v) => v.biz === biz);
 
 const lodgingBldg = { mainUse: '숙박시설', totArea: 1200, floors: 7, violation: false, isCollective: false };
+const officeBldg = { mainUse: '업무시설', totArea: 1200, floors: 7, violation: false, isCollective: false };
 const aptBldg = { mainUse: '공동주택(아파트)', totArea: 15000, floors: 15, violation: false, isCollective: true };
 const houseBldg = { mainUse: '단독주택', totArea: 180, floors: 2, violation: false, isCollective: false };
 
@@ -17,53 +18,155 @@ test('permit: 업종 5종을 고정 순서로 반환', () => {
   for (const x of v) assert.ok(Array.isArray(x.reasons) && typeof x.label === 'string');
 });
 
-test('permit: 일반상업+숙박시설+보호구역 밖 → motel ok', () => {
-  assert.equal(by(judgePermits(base), 'motel').verdict, 'ok');
+// ── 용도지역 규칙 (국토계획법 시행령 별표) ─────────────────────
+test('zoneRule: 일반상업 — 일반·생활숙박은 주거지역 이격 조례(cond), 관광숙박은 ok', () => {
+  assert.deepEqual(zoneRule('일반상업지역'), { general: 'cond', living: 'cond', tourist: 'ok' });
 });
 
+test('zoneRule: 준주거 — 일반숙박 no, 생활숙박·관광숙박 cond', () => {
+  assert.deepEqual(zoneRule('준주거지역'), { general: 'no', living: 'cond', tourist: 'cond' });
+});
+
+test('zoneRule: 자연녹지 — 관광숙박만 관광지 조례 cond', () => {
+  assert.deepEqual(zoneRule('자연녹지지역'), { general: 'no', living: 'no', tourist: 'cond' });
+});
+
+test('zoneRule: 계획관리 — 숙박 전부 조례 cond', () => {
+  assert.deepEqual(zoneRule('계획관리지역'), { general: 'cond', living: 'cond', tourist: 'cond' });
+});
+
+test('zoneRule: 주거지역은 전부 no', () => {
+  assert.deepEqual(zoneRule('제1종일반주거지역'), { general: 'no', living: 'no', tourist: 'no' });
+});
+
+test('ZONE_RULES: 모든 행에 법령 출처(src)가 있다', () => {
+  for (const r of ZONE_RULES) assert.ok(r.src && /별표/.test(r.src), String(r.re));
+});
+
+test('permit: 일반상업 신축 기준 — motel cond(이격), hostel ok', () => {
+  const v = judgePermits({ ...base, bldg: officeBldg });
+  assert.equal(by(v, 'motel').verdict, 'cond');
+  assert.ok(by(v, 'motel').reasons.some((r) => r.includes('이격')));
+  assert.equal(by(v, 'hostel').verdict, 'cond'); // 업무시설 → 용도변경 전제라 cond 상한
+});
+
+test('permit: 일반상업 + 이미 숙박시설 + 보호구역 밖 → hostel ok', () => {
+  assert.equal(by(judgePermits(base), 'hostel').verdict, 'ok');
+});
+
+// ── Critical 1: 기존 숙박시설은 영업 승계 경로 ──────────────────
+test('permit: 주거지역의 기존 숙박시설 → motel cond(영업 승계 가능성), not no', () => {
+  const v = by(judgePermits({ ...base, zones: ['제2종일반주거지역'] }), 'motel');
+  assert.equal(v.verdict, 'cond');
+  assert.ok(v.reasons.some((r) => r.includes('승계')));
+});
+
+test('permit: 주거지역의 비숙박 건물 → motel no (신규 용도변경 불가)', () => {
+  assert.equal(by(judgePermits({ ...base, zones: ['제2종일반주거지역'], bldg: officeBldg }), 'motel').verdict, 'no');
+});
+
+// ── 복수 용도지역 ───────────────────────────────────────────
+test('permit: 판정이 다른 복수 용도지역 → cond + 과반 면적 안내', () => {
+  const v = by(judgePermits({ ...base, zones: ['일반상업지역', '제2종일반주거지역'], bldg: officeBldg }), 'hostel');
+  assert.equal(v.verdict, 'cond');
+  assert.ok(v.reasons.some((r) => r.includes('복수 용도지역')));
+});
+
+// ── 교육환경보호구역 ────────────────────────────────────────
 test('permit: 상대보호구역(공식 표기) → motel cond + 심의 사유', () => {
-  const v = by(judgePermits({ ...base, landuses: [{ name: '상대보호구역' }] }), 'motel');
+  const v = by(judgePermits({ ...base, landuses: [{ name: '상대보호구역', rel: '포함' }] }), 'hostel');
   assert.equal(v.verdict, 'cond');
   assert.ok(v.reasons.some((r) => r.includes('심의')));
 });
 
-test('permit: 학교 120m 근사 → motel cond + 근사 라벨', () => {
-  const v = by(judgePermits({ ...base, schoolDistM: 120 }), 'motel');
+test('permit: 학교 120m 근사 → cond + 근사 라벨', () => {
+  const v = by(judgePermits({ ...base, schoolDistM: 120 }), 'hostel');
   assert.equal(v.verdict, 'cond');
   assert.ok(v.reasons.some((r) => r.includes('근사')));
 });
 
-test('permit: 학교 40m 근사 → motel no', () => {
-  assert.equal(by(judgePermits({ ...base, schoolDistM: 40 }), 'motel').verdict, 'no');
+test('permit: 학교 40m 근사 → hostel no', () => {
+  assert.equal(by(judgePermits({ ...base, schoolDistM: 40 }), 'hostel').verdict, 'no');
 });
 
-test('permit: 생활숙박업은 입지가 완벽해도 cond 상한 + 규제 경고', () => {
+test('protectionVerdict: 200~300m는 학교 부지 크기 감안 near(가능성)', () => {
+  assert.deepEqual(protectionVerdict([], 260), { level: 'near', official: false });
+  assert.deepEqual(protectionVerdict([], 400), { level: 'none', official: false });
+});
+
+test('permit: 학교 260m → cond (상대보호구역 가능성)', () => {
+  assert.equal(by(judgePermits({ ...base, schoolDistM: 260 }), 'hostel').verdict, 'cond');
+});
+
+test('permit: 보호구역 근사 none이어도 근사·유치원 미반영 문구', () => {
+  const v = by(judgePermits(base), 'hostel');
+  assert.ok(v.reasons.some((r) => r.includes('유치원')));
+});
+
+test('protectionVerdict: 공식 표기 우선, 없으면 거리 근사', () => {
+  assert.deepEqual(protectionVerdict([{ name: '절대보호구역' }], 500), { level: 'abs', official: true });
+  assert.deepEqual(protectionVerdict([], 40), { level: 'abs', official: false });
+  assert.deepEqual(protectionVerdict([], 120), { level: 'rel', official: false });
+  assert.deepEqual(protectionVerdict([], null), { level: 'unknown', official: false });
+});
+
+// ── 생활숙박업 ─────────────────────────────────────────────
+test('permit: 생활숙박업은 입지가 좋아도 cond 상한 + 규제 경고', () => {
   const v = by(judgePermits(base), 'living');
   assert.equal(v.verdict, 'cond');
-  assert.ok(v.reasons.some((r) => r.includes('규제') || r.includes('지자체')));
+  assert.ok(v.reasons.some((r) => r.includes('규제')));
 });
 
+// ── 도시민박 ──────────────────────────────────────────────
 test('permit: 아파트 전유 180㎡ + 도시 주거지역 → urbanstay ok, motel no', () => {
-  const input = { ...base, zones: ['제2종일반주거지역'], bldg: aptBldg, unitArea: 180 };
-  const v = judgePermits(input);
+  const v = judgePermits({ ...base, zones: ['제2종일반주거지역'], bldg: aptBldg, unitArea: 180 });
   assert.equal(by(v, 'urbanstay').verdict, 'ok');
   assert.equal(by(v, 'motel').verdict, 'no');
 });
 
 test('permit: 전유 250㎡ → urbanstay no (230㎡ 미만 요건)', () => {
-  const input = { ...base, zones: ['제2종일반주거지역'], bldg: aptBldg, unitArea: 250 };
+  assert.equal(by(judgePermits({ ...base, zones: ['제2종일반주거지역'], bldg: aptBldg, unitArea: 250 }), 'urbanstay').verdict, 'no');
+});
+
+test('permit: 선택한 호의 용도가 근생이면 주상복합이라도 urbanstay no', () => {
+  const input = { ...base, zones: ['일반상업지역'], bldg: aptBldg, unitArea: 80, unitUse: '제2종근린생활시설' };
   assert.equal(by(judgePermits(input), 'urbanstay').verdict, 'no');
 });
 
+test('permit: 표제부가 근생이어도 선택 호가 주택이면 urbanstay 판정 진행', () => {
+  const input = { ...base, zones: ['일반상업지역'], bldg: { ...officeBldg, isCollective: true }, unitArea: 80, unitUse: '다세대주택' };
+  assert.equal(by(judgePermits(input), 'urbanstay').verdict, 'ok');
+});
+
+test('permit: 용도지역을 모르면 urbanstay는 ok로 단정하지 않음', () => {
+  const v = by(judgePermits({ ...base, zones: [], bldg: houseBldg }), 'urbanstay');
+  assert.notEqual(v.verdict, 'ok');
+});
+
+// ── 농어촌민박 ────────────────────────────────────────────
 test('permit: 읍면 + 단독주택 180㎡ → ruralstay cond', () => {
-  const input = { ...base, zones: ['계획관리지역'], bldg: houseBldg, isEupMyeon: true };
-  assert.equal(by(judgePermits(input), 'ruralstay').verdict, 'cond');
+  assert.equal(by(judgePermits({ ...base, zones: ['계획관리지역'], bldg: houseBldg, isEupMyeon: true }), 'ruralstay').verdict, 'cond');
 });
 
-test('permit: 읍면 아니면 ruralstay no', () => {
-  assert.equal(by(judgePermits({ ...base, bldg: houseBldg }), 'ruralstay').verdict, 'no');
+test('permit: 다가구주택도 단독주택으로 인정', () => {
+  const v = by(judgePermits({ ...base, zones: ['계획관리지역'], bldg: { ...houseBldg, mainUse: '다가구주택' }, isEupMyeon: true }), 'ruralstay');
+  assert.equal(v.verdict, 'cond');
 });
 
+test('permit: 동 지역이라도 녹지지역이면 ruralstay cond(농어촌 정의)', () => {
+  const v = by(judgePermits({ ...base, zones: ['자연녹지지역'], bldg: houseBldg, isEupMyeon: false }), 'ruralstay');
+  assert.equal(v.verdict, 'cond');
+});
+
+test('permit: 동 지역 주거지역이면 ruralstay no', () => {
+  assert.equal(by(judgePermits({ ...base, zones: ['제1종일반주거지역'], bldg: houseBldg, isEupMyeon: false }), 'ruralstay').verdict, 'no');
+});
+
+test('permit: 읍면 여부를 모르면(null) ruralstay unknown', () => {
+  assert.equal(by(judgePermits({ ...base, zones: [], bldg: houseBldg, isEupMyeon: null }), 'ruralstay').verdict, 'unknown');
+});
+
+// ── 공통 ─────────────────────────────────────────────────
 test('permit: bldg null → 전 업종 unknown', () => {
   for (const v of judgePermits({ ...base, bldg: null })) assert.equal(v.verdict, 'unknown');
 });
@@ -71,20 +174,5 @@ test('permit: bldg null → 전 업종 unknown', () => {
 test('permit: 위반건축물 → 전 업종 사유에 경고, ok는 cond로 강등', () => {
   const v = judgePermits({ ...base, bldg: { ...lodgingBldg, violation: true } });
   for (const x of v) assert.ok(x.reasons.some((r) => r.includes('위반')));
-  assert.equal(by(v, 'motel').verdict, 'cond');
-});
-
-test('protectionVerdict: 공식 표기 우선, 없으면 거리 근사', () => {
-  assert.deepEqual(protectionVerdict([{ name: '절대보호구역' }], 500), { level: 'abs', official: true });
-  assert.deepEqual(protectionVerdict([], 40), { level: 'abs', official: false });
-  assert.deepEqual(protectionVerdict([], 120), { level: 'rel', official: false });
-  assert.deepEqual(protectionVerdict([], 500), { level: 'none', official: false });
-  assert.deepEqual(protectionVerdict([], null), { level: 'unknown', official: false });
-});
-
-test('ZONE_RULES: 준주거·계획관리는 숙박 cond(조례), 주거지역은 no', () => {
-  const find = (zone) => ZONE_RULES.find((r) => r.re.test(zone));
-  assert.equal(find('준주거지역').lodging, 'cond');
-  assert.equal(find('계획관리지역').lodging, 'cond');
-  assert.equal(find('제1종일반주거지역').lodging, 'no');
+  assert.equal(by(v, 'hostel').verdict, 'cond');
 });

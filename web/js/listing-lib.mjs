@@ -62,11 +62,26 @@ export function toPermitBldg(rec) {
   };
 }
 
-export async function fetchExpos(geo, fetchImpl = fetch) {
+/** 사용자 입력 동·호 → 건축물대장 표기('102동', '301') */
+export function normalizeUnit(dong, ho) {
+  const d = String(dong || '').trim();
+  const h = String(ho || '').trim().replace(/호$/, '');
+  return { dongNm: d && !d.endsWith('동') ? `${d}동` : d, hoNm: h };
+}
+
+/** 집합건물 전유면적 — unit({dongNm,hoNm})으로 좁힘. 대단지에서 unit 없으면 needUnit */
+export async function fetchExpos(geo, unit, fetchImpl = fetch) {
   const qs = new URLSearchParams({ sigunguCd: geo.sigunguCd, bjdongCd: geo.bjdongCd, bun: geo.bun, ji: geo.ji });
-  const res = await fetchImpl(`${WORKER_URL}/expos?${qs}`);
-  if (!res.ok) return [];
-  return JSON.parse(await res.text()).items || [];
+  if (unit?.dongNm) qs.set('dongNm', unit.dongNm);
+  if (unit?.hoNm) qs.set('hoNm', unit.hoNm);
+  try {
+    const res = await fetchImpl(`${WORKER_URL}/expos?${qs}`);
+    if (!res.ok) return { items: [], needUnit: false, error: true };
+    const j = JSON.parse(await res.text());
+    return { items: j.items || [], needUnit: !!j.needUnit };
+  } catch {
+    return { items: [], needUnit: false, error: true };
+  }
 }
 
 /** 토지이용계획(지역·지구) — 브이월드 국토정보 API를 JSONP로 직접 호출.
@@ -128,3 +143,11 @@ export function onbidNear(items, sgg) {
 }
 
 export const isEupMyeon = (addr) => /[가-힣]+(읍|면)\s/.test(String(addr || ''));
+
+/** 사용자가 입력한 주소 문자열만으로 읍면 여부 추정 — 판단 불가면 null */
+export function eupMyeonFromText(addr) {
+  const s = `${String(addr || '').trim()} `;
+  if (/[가-힣]+(읍|면)\s/.test(s)) return true;
+  if (/[가-힣0-9]+(동|가)\s/.test(s)) return false;
+  return null;
+}
