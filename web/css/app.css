@@ -376,3 +376,77 @@ table.sens td { border-radius: 4px; }
   .calc-grid { grid-template-columns: 1fr 1fr; }
   main { padding: 12px 12px 72px; }
 }
+
+/* ── 매물 분석 ─────────────────────────────────────────────── */
+.lst-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; }
+.lst-field { display: flex; flex-direction: column; gap: 6px; flex: 1 1 160px; min-width: 0; }
+.lst-field-wide { flex: 2 1 280px; }
+.lst-field > span { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.lst-field input, .lst-field select {
+  width: 100%; box-sizing: border-box; height: 42px; padding: 0 12px; font-size: 14.5px;
+  background: var(--surface-1); color: var(--text-1); border: 1px solid var(--axis); border-radius: 10px;
+}
+.lst-field input:focus, .lst-field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.lst-go { height: 42px; padding: 0 20px; flex: none; }
+@media (max-width: 520px) { .lst-go { width: 100%; } }
+.lst-form + .sel-note { margin-top: 12px; }
+.lst-status {
+  margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; font-size: 13px;
+  background: color-mix(in srgb, var(--status-warn) 13%, var(--surface-1)); color: var(--text-1);
+}
+.lst-pick { margin: 0 0 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--text-2); }
+.lst-pick select { height: 40px; border-radius: 10px; }
+
+/* 판정 행: 신호등(.sig) 재사용 + 판단 근거 버튼·패널 */
+.permit { border-bottom: 1px solid var(--grid); }
+.permit:last-child { border-bottom: none; }
+.permit .sig { border-bottom: none; flex-wrap: wrap; }
+.permit .sig .nm small { white-space: normal; }
+.basis-btn {
+  flex: none; border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+  background: var(--surface-1); color: var(--text-1); border: 1px solid var(--axis);
+}
+.basis-btn.bad { color: var(--bad-text); border-color: color-mix(in srgb, var(--status-critical) 55%, transparent); }
+.basis-btn.warn { border-color: color-mix(in srgb, var(--status-warn) 70%, transparent); }
+.basis-btn.good { color: var(--good-text); border-color: color-mix(in srgb, var(--status-good) 55%, transparent); }
+.basis-btn[aria-expanded='true'] { background: var(--grid); }
+.basis { margin: 0 0 14px 47px; padding: 12px 14px; border-radius: 10px; background: color-mix(in srgb, var(--grid) 60%, var(--surface-1)); display: flex; flex-direction: column; gap: 12px; }
+@media (max-width: 520px) { .basis { margin-left: 0; } }
+.basis-sec h4 { margin: 0 0 6px; font-size: 12px; font-weight: 700; color: var(--text-2); letter-spacing: .02em; }
+.basis-sec h4.bad { color: var(--bad-text); }
+.basis-sec h4.good { color: var(--good-text); }
+.basis-sec ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.basis-sec li { font-size: 12.5px; line-height: 1.55; color: var(--text-1); padding-left: 14px; position: relative; }
+.basis-sec li::before { content: ''; position: absolute; left: 2px; top: .55em; width: 6px; height: 6px; border-radius: 50%; background: var(--axis); }
+.basis-sec li.bad::before { background: var(--status-critical); }
+.basis-sec li.warn::before { background: var(--status-warn); }
+.basis-sec li.pass::before { background: var(--status-good); }
+.basis-sec li .cat { font-weight: 700; margin-right: 6px; }
+.basis-sec ul.checks li { padding-left: 20px; }
+.basis-sec ul.checks li::before { content: '☐'; background: none; width: auto; height: auto; top: 0; left: 0; color: var(--text-2); font-size: 12px; }
+.lst-more { margin-top: 14px; }
+.lst-check { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--text-1); line-height: 1.7; }
+.lst-disclaimer {
+  margin: 14px 0 0; padding: 10px 12px; border-radius: 10px; font-size: 12px; line-height: 1.55;
+  background: var(--grid); color: var(--text-2);
+}
+
+/* 실거래 표 */
+.lst-table-wrap { overflow-x: auto; margin-top: 12px; }
+.lst-table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.lst-table th { text-align: left; font-weight: 600; color: var(--text-2); padding: 8px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.lst-table td { padding: 9px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+.lst-table td.num, .lst-table th.num { text-align: right; }
+
+/* 공매 물건 목록 */
+.ob-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.ob-item { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.ob-top { display: flex; align-items: flex-start; gap: 8px; justify-content: space-between; }
+.ob-name { font-size: 13.5px; font-weight: 600; line-height: 1.4; min-width: 0; }
+.ob-prices { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.ob-prices b { font-weight: 700; }
+.ob-prices .min b { color: var(--accent); }
+.ob-meta { margin-top: 6px; font-size: 11.5px; color: var(--text-2); display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.ob-meta a { color: var(--accent); }
+.lst-foot { margin-top: 12px; }
+.basis[hidden], .lst-pick[hidden], .ob-list[hidden] { display: none; } /* display:flex가 hidden을 덮지 않도록 */

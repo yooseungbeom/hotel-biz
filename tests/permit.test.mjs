@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { judgePermits, protectionVerdict, ZONE_RULES, zoneRule, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS } from '../web/js/permit.mjs';
+import { judgePermits, protectionVerdict, ZONE_RULES, zoneRule, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts } from '../web/js/permit.mjs';
 
 const BIZ = ['motel', 'living', 'hostel', 'urbanstay', 'ruralstay'];
 const by = (verdicts, biz) => verdicts.find((v) => v.biz === biz);
@@ -190,6 +190,89 @@ test('USE_OPTIONS: 직접 입력 주용도는 숙박시설 세부 분류 + 스�
 test('permit: 직접 입력 "일반숙박시설"도 숙박 용도로 인정', () => {
   const v = by(judgePermits({ ...base, bldg: { ...lodgingBldg, mainUse: '일반숙박시설' } }), 'hostel');
   assert.equal(v.verdict, 'ok');
+});
+
+// ── 불가·조건부 원인(blockers) ──────────────────────────────
+const causes = (v) => v.blockers.filter((b) => b.level === v.verdict).map((b) => b.cat);
+
+test('blockers: 주거지역 비숙박 건물 모텔 불가 → 원인은 용도지역', () => {
+  const v = by(judgePermits({ ...base, zones: ['제2종일반주거지역'], bldg: officeBldg }), 'motel');
+  assert.equal(v.verdict, 'no');
+  assert.deepEqual(causes(v), ['용도지역']);
+  assert.ok(v.blockers[0].text.includes('제2종일반주거지역'));
+});
+
+test('blockers: 학교 40m → 원인은 교육환경보호구역', () => {
+  const v = by(judgePermits({ ...base, schoolDistM: 40 }), 'hostel');
+  assert.equal(v.verdict, 'no');
+  assert.deepEqual(causes(v), ['교육환경보호구역']);
+});
+
+test('blockers: 용도지역·보호구역 둘 다 불가면 원인 2개', () => {
+  const v = by(judgePermits({ ...base, zones: ['제1종일반주거지역'], bldg: officeBldg, schoolDistM: 30 }), 'motel');
+  assert.deepEqual(causes(v).sort(), ['교육환경보호구역', '용도지역']);
+});
+
+test('blockers: 도시민박 230㎡ 초과 → 원인은 면적', () => {
+  const v = by(judgePermits({ ...base, zones: ['제2종일반주거지역'], bldg: { ...houseBldg, totArea: 300 } }), 'urbanstay');
+  assert.equal(v.verdict, 'no');
+  assert.deepEqual(causes(v), ['면적']);
+});
+
+test('blockers: 농어촌민박 동 지역 → 원인은 지역 요건', () => {
+  const v = by(judgePermits({ ...base, zones: ['제1종일반주거지역'], bldg: houseBldg, isEupMyeon: false }), 'ruralstay');
+  assert.deepEqual(causes(v), ['지역 요건']);
+});
+
+test('blockers: 조건부도 무엇 때문인지 기록(일반상업 모텔 → 용도지역 이격)', () => {
+  const v = by(judgePermits(base), 'motel');
+  assert.equal(v.verdict, 'cond');
+  assert.ok(causes(v).includes('용도지역'));
+});
+
+test('blockers: 학교 거리를 모르면 "정보 부족"으로 분류(확인된 사항이 아님)', () => {
+  const v = by(judgePermits({ ...base, schoolDistM: null }), 'hostel');
+  assert.ok(v.blockers.some((b) => b.cat === '정보 부족' && b.text.includes('교육환경보호구역')));
+});
+
+test('blockers: 가능이면 원인 없음', () => {
+  const v = by(judgePermits(base), 'hostel');
+  assert.equal(v.verdict, 'ok');
+  assert.deepEqual(causes(v), []);
+});
+
+// ── 직접 확인할 항목(checks) ───────────────────────────────
+test('checks: 모든 판정에 업종별 직접 확인 항목이 붙는다', () => {
+  for (const v of judgePermits(base)) assert.ok(v.checks.length >= 2, v.biz);
+});
+
+test('checks: 숙박업은 소방 완비증명·정화조 포함', () => {
+  const v = by(judgePermits(base), 'hostel');
+  assert.ok(v.checks.some((c) => c.includes('소방')));
+  assert.ok(v.checks.some((c) => c.includes('정화조')));
+});
+
+test('checks: 호스텔은 등록기준(욕실·외국어 안내), 민박은 실거주', () => {
+  const all = judgePermits({ ...base, bldg: houseBldg, isEupMyeon: true });
+  assert.ok(by(all, 'hostel').checks.some((c) => c.includes('외국어')));
+  assert.ok(by(all, 'urbanstay').checks.some((c) => c.includes('실거주')));
+  assert.ok(by(all, 'ruralstay').checks.some((c) => c.includes('실거주')));
+});
+
+test('checks: 기존 숙박시설이면 영업 승계 서류 확인 항목 추가', () => {
+  const v = by(judgePermits(base), 'motel');
+  assert.ok(v.checks.some((c) => c.includes('승계')));
+});
+
+test('summarizeVerdicts: 가장 좋은 판정과 판정별 개수', () => {
+  const s = summarizeVerdicts([{ verdict: 'ok' }, { verdict: 'cond' }, { verdict: 'cond' }, { verdict: 'no' }]);
+  assert.equal(s.best, 'ok');
+  assert.deepEqual(s.counts, { ok: 1, cond: 2, no: 1, unknown: 0 });
+});
+
+test('summarizeVerdicts: 전부 판단불가면 best unknown', () => {
+  assert.equal(summarizeVerdicts([{ verdict: 'unknown' }]).best, 'unknown');
+  assert.equal(summarizeVerdicts([]).best, 'unknown');
 });
 
 // ── 공통 ─────────────────────────────────────────────────

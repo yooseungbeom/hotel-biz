@@ -4,8 +4,8 @@ import {
   geocode, fetchBldg, toPermitBldg, fetchLanduse,
   zonesFrom, nearestSchoolM, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText,
 } from './listing-lib.mjs';
-import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS } from './permit.mjs';
-import { fmtWon } from './format.mjs';
+import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts } from './permit.mjs';
+import { fmtEokManwon } from './format.mjs';
 
 const $ = (id) => document.getElementById(id);
 const SIDO_SHORT = {
@@ -17,6 +17,13 @@ const SIDO_SHORT = {
 };
 const PILL = { ok: 'good', cond: 'warn', no: 'bad', unknown: 'none' };
 const VERDICT_LABEL = { ok: '가능성 높음', cond: '조건부', no: '어려움', unknown: '판단불가' };
+const BIZ_ICON = { motel: '🛏️', living: '🏢', hostel: '🏨', urbanstay: '🏠', ruralstay: '🌾' };
+const HEADLINE = {
+  ok: '가능성 있는 업종이 있어요',
+  cond: '조건을 따져봐야 해요',
+  no: '숙박업 인허가가 어려워 보여요',
+  unknown: '판단할 정보가 부족해요',
+};
 
 let schools = null;
 let onbid = null;
@@ -42,15 +49,53 @@ function status(msg) {
 }
 
 function renderVerdicts(verdicts) {
-  $('permit-rows').innerHTML = verdicts.map((v) => `
-    <details class="permit-row">
-      <summary style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:6px 0">
+  const { best, counts } = summarizeVerdicts(verdicts);
+  const parts = [['ok', '가능'], ['cond', '조건부'], ['no', '어려움'], ['unknown', '판단불가']]
+    .filter(([k]) => counts[k]).map(([k, l]) => `${l} ${counts[k]}`);
+  $('permit-head').innerHTML = `
+    <div class="signal-head ${PILL[best]}">
+      <span class="signal-lamp ${PILL[best]}"></span>
+      <span class="verdict">${HEADLINE[best]}</span>
+      <span class="hint">${parts.join(' · ')}</span>
+    </div>`;
+  $('permit-rows').innerHTML = verdicts.map((v, i) => {
+    const main = v.blockers.filter((b) => b.level === v.verdict);
+    const sub = main.length ? `원인: ${[...new Set(main.map((b) => b.cat))].join(' · ')}` : '주요 요건 충족 — 직접 확인할 항목이 있어요';
+    return `
+    <div class="permit">
+      <div class="sig">
+        <span class="ico ${PILL[v.verdict]}">${BIZ_ICON[v.biz] || '🏠'}</span>
+        <span class="nm">${esc(v.label)}<small>${esc(sub)}</small></span>
         <span class="pill ${PILL[v.verdict]}">${VERDICT_LABEL[v.verdict]}</span>
-        <b>${esc(v.label)}</b>
-      </summary>
-      <ul class="note" style="margin:4px 0 8px 16px">${v.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
-    </details>`).join('');
+        <button class="basis-btn ${PILL[v.verdict]}" type="button" aria-expanded="false" aria-controls="basis-${i}">${BASIS_BTN[v.verdict]}</button>
+      </div>
+      <div class="basis" id="basis-${i}" hidden>${basisHtml(v)}</div>
+    </div>`;
+  }).join('');
   $('listing-result').hidden = false;
+}
+
+const BASIS_BTN = { ok: '판단 근거', cond: '조건 보기', no: '불가 원인', unknown: '부족한 정보' };
+const MAIN_TITLE = { cond: '조건부인 이유', no: '불가 원인', unknown: '확인하지 못한 정보' };
+
+function basisHtml(v) {
+  const main = v.blockers.filter((b) => b.level === v.verdict);
+  const other = v.blockers.filter((b) => b.level !== v.verdict);
+  const blockTexts = new Set(v.blockers.map((b) => b.text));
+  const passes = v.reasons.filter((r) => !blockTexts.has(r));
+  const item = (b, cls) => `<li class="${cls}"><span class="cat">${esc(b.cat)}</span>${esc(b.text)}</li>`;
+  let html = '';
+  if (main.length) {
+    html += `<div class="basis-sec"><h4 class="${PILL[v.verdict]}">${MAIN_TITLE[v.verdict]}</h4><ul>${main.map((b) => item(b, PILL[v.verdict])).join('')}</ul></div>`;
+  }
+  if (other.length) {
+    html += `<div class="basis-sec"><h4>함께 따져볼 조건</h4><ul>${other.map((b) => item(b, PILL[b.level])).join('')}</ul></div>`;
+  }
+  if (passes.length) {
+    html += `<div class="basis-sec"><h4>확인된 사항</h4><ul>${passes.map((r) => `<li class="pass">${esc(r)}</li>`).join('')}</ul></div>`;
+  }
+  html += `<div class="basis-sec"><h4>직접 확인할 항목</h4><ul class="checks">${v.checks.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>`;
+  return html;
 }
 
 let lastVerdicts = null;
@@ -63,14 +108,20 @@ function judgeAndRender(bldg, unitArea, unitUse = null) {
   renderVerdicts(filterVerdicts(lastVerdicts, $('listing-biz').value));
 }
 
+const fmtDay = (d) => (/^\d{8}$/.test(String(d)) ? `${String(d).slice(0, 4)}.${String(d).slice(4, 6)}` : d);
+
 function renderBldg(rec) {
-  const rows = [
-    ['주용도', rec.mainPurpsCdNm], ['기타용도', rec.etcPurps], ['연면적', rec.totArea && `${rec.totArea}㎡`],
-    ['층수', rec.grndFlrCnt && `지상 ${rec.grndFlrCnt}층${rec.ugrndFlrCnt ? ` / 지하 ${rec.ugrndFlrCnt}층` : ''}`],
-    ['사용승인일', rec.useAprDay], ['대장종류', rec.regstrKindCdNm],
-    ['위반건축물', String(rec.resViolBldYn || '').toUpperCase() === 'Y' ? '⚠️ 예' : '아니오'],
+  const viol = String(rec.resViolBldYn || '').toUpperCase() === 'Y';
+  const kpis = [
+    ['주용도', rec.mainPurpsCdNm || rec.etcPurps],
+    ['연면적', rec.totArea && `${Number(rec.totArea).toLocaleString('ko-KR')}㎡`],
+    ['층수', rec.grndFlrCnt && `지상 ${rec.grndFlrCnt}${rec.ugrndFlrCnt ? ` · 지하 ${rec.ugrndFlrCnt}` : ''}`],
+    ['사용승인', fmtDay(rec.useAprDay)],
+    ['세부 용도', rec.etcPurps && rec.etcPurps !== rec.mainPurpsCdNm ? rec.etcPurps : null],
+    ['위반건축물', viol ? '⚠️ 있음' : '없음', viol ? 'neg' : ''],
   ].filter(([, v]) => v);
-  $('bldg-info').innerHTML = rows.map(([k, v]) => `<b>${k}</b> ${esc(v)}`).join(' · ');
+  $('bldg-info').innerHTML = kpis.map(([l, v, cls]) =>
+    `<div class="kpi"><div class="l">${l}</div><div class="v ${cls || ''}" title="${esc(v)}">${esc(v)}</div></div>`).join('');
   $('listing-bldg').hidden = false;
 }
 
@@ -145,10 +196,16 @@ async function analyze() {
     if (t?.items?.length) {
       const near = tradesNear(t.items, geo.sigunguCd, 10);
       if (near.list.length) {
-        $('trades-hint').textContent = `· ${sggLabel} 최근 ${near.list.length}건${near.medianUnitPrice ? ` · ㎡당 중앙값 ${fmtWon(near.medianUnitPrice * 10000)}` : ''}`;
+        $('trades-hint').textContent = `· ${sggLabel}`;
+        const amounts = near.list.map((x) => x.amountManwon).filter(Boolean);
+        $('trades-kpis').innerHTML = [
+          ['최근 거래', `${near.list.length}건`],
+          ['㎡당 중앙값', near.medianUnitPrice ? fmtEokManwon(near.medianUnitPrice * 10000) : '–'],
+          ['최근 거래가', amounts.length ? fmtEokManwon(amounts[0] * 10000) : '–'],
+        ].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('');
         $('trades-table').innerHTML =
-          '<tr><th>계약월</th><th>소재지</th><th>용도</th><th>건물면적</th><th>거래금액</th><th>㎡당</th></tr>' +
-          near.list.map((x) => `<tr><td>${x.ym}</td><td>${esc(`${x.dong} ${x.jibun || ''}`)}</td><td>${esc(x.use)}</td><td>${x.buildingArea ?? '-'}㎡</td><td>${fmtWon(x.amountManwon * 10000)}</td><td>${x.unitPrice ? fmtWon(x.unitPrice * 10000) : '-'}</td></tr>`).join('');
+          '<tr><th>계약</th><th>소재지</th><th class="num">건물면적</th><th class="num">거래금액</th><th class="num">㎡당</th></tr>' +
+          near.list.map((x) => `<tr><td>${x.ym.replace('-', '.')}</td><td>${esc(x.dong)}</td><td class="num">${x.buildingArea != null ? `${x.buildingArea.toLocaleString('ko-KR')}㎡` : '–'}</td><td class="num">${fmtEokManwon(x.amountManwon * 10000)}</td><td class="num">${x.unitPrice ? fmtEokManwon(x.unitPrice * 10000) : '–'}</td></tr>`).join('');
         $('listing-trades').hidden = false;
       }
     }
@@ -166,13 +223,25 @@ async function analyze() {
 
 // ── 공매 전체 목록 ──────────────────────────────────────────
 function onbidListHtml(items) {
-  return items.map((o) => `
-    <div class="permit-row" style="padding:8px 0;border-top:1px solid var(--grid)">
-      <div><b>${esc(o.name)}</b> <span class="pill none">${esc(o.status || o.prpt)}</span></div>
-      <div class="note">감정가 ${o.apprAmt ? fmtWon(o.apprAmt) : '-'} · 최저입찰 ${o.minBid ? fmtWon(o.minBid) : '-'}
-        ${o.failedCnt ? ` · 유찰 ${o.failedCnt}회` : ''} · 입찰 ${esc(o.bidBegin || '?')} ~ ${esc(o.bidEnd || '?')}
-        · <a href="#" data-copy="${esc(o.no)}" title="물건관리번호 복사">${esc(o.no)}</a></div>
-    </div>`).join('');
+  return items.map((o) => {
+    const ratio = o.apprAmt && o.minBid ? Math.round((o.minBid / o.apprAmt) * 100) : null;
+    return `
+    <div class="ob-item">
+      <div class="ob-top">
+        <span class="ob-name">${esc(o.name)}</span>
+        <span class="pill none">${esc(o.status || o.prpt)}</span>
+      </div>
+      <div class="ob-prices">
+        <span>감정가 <b>${o.apprAmt ? fmtEokManwon(o.apprAmt) : '–'}</b></span>
+        <span class="min">최저입찰 <b>${o.minBid ? fmtEokManwon(o.minBid) : '–'}</b>${ratio ? ` (${ratio}%)` : ''}</span>
+      </div>
+      <div class="ob-meta">
+        ${o.failedCnt ? `<span>유찰 ${o.failedCnt}회</span>` : ''}
+        <span>입찰 ${esc(o.bidBegin || '?')} ~ ${esc(o.bidEnd || '?')}</span>
+        <a href="#" data-copy="${esc(o.no)}" title="물건관리번호 복사">${esc(o.no)}</a>
+      </div>
+    </div>`;
+  }).join('');
 }
 
 function renderOnbidAll() {
@@ -207,6 +276,14 @@ export async function initListing() {
     if (lastVerdicts) renderVerdicts(filterVerdicts(lastVerdicts, $('listing-biz').value));
   });
   $('manual-use').innerHTML = USE_OPTIONS.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
+  $('permit-rows').addEventListener('click', (e) => {
+    const btn = e.target.closest('.basis-btn');
+    if (!btn) return;
+    const panel = document.getElementById(btn.getAttribute('aria-controls'));
+    const open = panel.hidden;
+    panel.hidden = !open;
+    btn.setAttribute('aria-expanded', open);
+  });
   $('listing-go').addEventListener('click', analyze);
   $('listing-addr').addEventListener('keydown', (e) => { if (e.key === 'Enter') analyze(); });
   $('manual-go').addEventListener('click', () => {
