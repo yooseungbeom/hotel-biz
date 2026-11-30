@@ -25,6 +25,7 @@
     <button role="tab" aria-selected="true" data-view="analysis">📊 지역 분석</button>
     <button role="tab" aria-selected="false" data-view="map">🗺️ 지도</button>
     <button role="tab" aria-selected="false" data-view="calc">🧮 수익 계산기</button>
+    <button role="tab" aria-selected="false" data-view="listing">🏠 매물 분석</button>
   </nav>
 
   <main>
@@ -207,6 +208,76 @@
       <p class="note" style="margin-top:12px">
         요금·가동률은 직접 조사/민간 자료 참고 입력값입니다. 시나리오는 이 기기에만 저장됩니다.
       </p>
+    </section>
+
+    <section class="view" id="view-listing" hidden>
+      <div class="card">
+        <h2>🏠 매물 분석 <span class="hint">· 주소만 넣으면 업종별 인허가 가능성을 추정합니다</span></h2>
+        <div class="btn-row" style="margin-top:0">
+          <input id="listing-addr" type="search" placeholder="지번 주소 입력 — 예) 천안시 동남구 신부동 462-1" style="flex:1;min-width:220px" enterkeyhint="search" />
+          <button class="btn" id="listing-go">분석</button>
+        </div>
+        <p class="note" id="listing-status" hidden></p>
+      </div>
+
+      <div class="card" id="listing-result" hidden>
+        <h2>🧾 인허가 가능성 판정 <span class="hint" id="listing-addr-echo"></span></h2>
+        <p class="note">⚠️ 참고용 추정입니다 — <b>최종 확인은 관할 지자체 인허가 부서·교육청</b>에 하세요.
+          학교 반경은 직선거리 근사(유치원 미반영, 보호구역 공식 표기는 반영)입니다.</p>
+        <div id="listing-pick" hidden></div>
+        <div id="permit-rows"></div>
+        <details style="margin-top:10px"><summary>추가 확인 체크리스트 (자동 판정 불가 항목)</summary>
+          <ul class="note" style="margin:8px 0 0 16px">
+            <li>소방시설 완비증명(숙박업 신고 필수) — 관할 소방서</li>
+            <li>정화조 용량(건물 전체 용도 대비) — 지자체 환경부서 <span id="septic-note"></span></li>
+            <li>주차장 요건 — 지자체 건축 조례</li>
+            <li>도시민박·농어촌민박: 실거주(전입신고)·개인 명의, 공동주택은 주민동의</li>
+            <li>호스텔업: 욕실·샤워시설, 외국인 안내체계(관광진흥법 등록기준)</li>
+            <li>생활숙박업: 신규 인허가 규제 변동 잦음 — 반드시 최신 규제 확인</li>
+          </ul>
+        </details>
+      </div>
+
+      <div class="card" id="listing-bldg" hidden>
+        <h2>🏢 건축물대장 요약</h2>
+        <div id="bldg-info" class="note"></div>
+        <div id="expos-pick" hidden style="margin-top:8px"></div>
+      </div>
+
+      <div class="card" id="listing-manual" hidden>
+        <h2>✍️ 건물 정보 직접 입력 <span class="hint">· 대장 조회가 안 될 때 매물 광고 기준으로</span></h2>
+        <div class="btn-row" style="margin-top:0;align-items:center">
+          <label class="sel"><span>주용도</span>
+            <select id="manual-use">
+              <option>숙박시설</option><option>단독주택</option><option>공동주택(아파트)</option>
+              <option>다가구주택</option><option>다세대주택</option><option>연립주택</option>
+              <option>제2종근린생활시설</option><option>업무시설</option><option>기타</option>
+            </select></label>
+          <label class="sel"><span>연면적(㎡)</span><input id="manual-area" type="number" min="0" style="width:90px" /></label>
+          <label class="sel"><span>지상층수</span><input id="manual-floors" type="number" min="0" style="width:70px" /></label>
+          <button class="btn" id="manual-go">이 정보로 판정</button>
+        </div>
+      </div>
+
+      <div class="card" id="listing-trades" hidden>
+        <h2>💰 주변 숙박시설 실거래 <span class="hint" id="trades-hint"></span></h2>
+        <div style="overflow-x:auto"><table class="sens" id="trades-table"></table></div>
+      </div>
+
+      <div class="card" id="listing-onbid-near" hidden>
+        <h2>🔔 이 지역 공매 물건</h2>
+        <div id="onbid-near"></div>
+      </div>
+
+      <div class="card">
+        <h2>📋 공매 숙박 물건 전체 <span class="hint" id="onbid-updated"></span></h2>
+        <div class="btn-row" style="margin-top:0">
+          <label class="sel"><span>시·도</span><select id="onbid-sido"><option value="">전체</option></select></label>
+          <label class="sel"><span>시·군·구</span><select id="onbid-sgg"><option value="">전체</option></select></label>
+        </div>
+        <div id="onbid-all"></div>
+        <p class="note">물건관리번호로 <a href="https://www.onbid.co.kr" target="_blank" rel="noopener">온비드</a>에서 검색하세요. 번호를 누르면 복사됩니다.</p>
+      </div>
     </section>
   </main>
 

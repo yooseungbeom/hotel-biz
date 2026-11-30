@@ -20,8 +20,9 @@ document.getElementById('theme-toggle').addEventListener('click', () => {
 
 // ── 탭 ─────────────────────────────────────────────────────
 const tabs = document.querySelectorAll('nav.tabs [role=tab]');
-const views = { analysis: 'view-analysis', map: 'view-map', calc: 'view-calc' };
+const views = { analysis: 'view-analysis', map: 'view-map', calc: 'view-calc', listing: 'view-listing' };
 let mapInited = false;
+let listingInited = false;
 
 async function show(view) {
   for (const t of tabs) t.setAttribute('aria-selected', t.dataset.view === view);
@@ -33,6 +34,11 @@ async function show(view) {
     else resizeMap();
   }
   if (view === 'calc') refreshCalcExtras(); // 다른 탭에서 추가한 요금 기록 반영
+  if (view === 'listing' && !listingInited) {
+    listingInited = true;
+    const { initListing } = await import('./listing.mjs');
+    await initListing();
+  }
 }
 for (const t of tabs) t.addEventListener('click', () => show(t.dataset.view));
 
