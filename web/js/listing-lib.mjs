@@ -36,6 +36,8 @@ export async function geocode(addr, key, jsonpImpl) {
     bun, ji,
     pnu: `${lc}${san ? '2' : '1'}${bun}${ji}`,
     text: r.refined?.text || addr,
+    sido: st.level1 || '',
+    sgg: st.level2 || '',
   };
 }
 
@@ -128,8 +130,9 @@ export function nearestSchoolM(lat, lng, schools) {
   return Math.round(best);
 }
 
-export function tradesNear(items, sgg, n = 10) {
-  const list = (items || []).filter((t) => t.sgg === sgg).sort((a, b) => b.ym.localeCompare(a.ym));
+/** 같은 시군구(코드 5자리) 숙박 실거래 */
+export function tradesNear(items, sggCd, n = 10) {
+  const list = (items || []).filter((t) => t.sggCd === sggCd).sort((a, b) => b.ym.localeCompare(a.ym));
   const prices = list.map((t) => t.unitPrice).filter((p) => p != null).sort((a, b) => a - b);
   const medianUnitPrice = prices.length
     ? prices.length % 2 ? prices[(prices.length - 1) / 2]
@@ -138,8 +141,10 @@ export function tradesNear(items, sgg, n = 10) {
   return { list: list.slice(0, n), medianUnitPrice };
 }
 
-export function onbidNear(items, sgg) {
-  return (items || []).filter((o) => o.sgg === sgg);
+/** 같은 시도 + 시군구(공매는 '천안시'처럼 시 단위로 오기도 해 접두 매칭) */
+export function onbidNear(items, sidoFull, sgg) {
+  return (items || []).filter((o) =>
+    o.sido === sidoFull && o.sgg && (o.sgg === sgg || String(sgg).startsWith(`${o.sgg} `)));
 }
 
 export const isEupMyeon = (addr) => /[가-힣]+(읍|면)\s/.test(String(addr || ''));

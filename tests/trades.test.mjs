@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { parseTrades, normalizeTrade, lawdCodes, planMonths } from '../collector/trades-lib.mjs';
+import { SIDO_BY_PREFIX } from '../collector/visitors-lib.mjs';
 
 const XML = `<?xml version="1.0"?><response><header><resultCode>000</resultCode></header><body><items>
 <item><sggCd>44131</sggCd><umdNm>성정동</umdNm><jibun>12-3</jibun><buildingUse>숙박</buildingUse><buildingType>일반</buildingType><buildingAr>1,234.5</buildingAr><plottageAr>500</plottageAr><dealAmount>2,500</dealAmount><dealYear>2026</dealYear><dealMonth>3</dealMonth><dealDay>15</dealDay><floor>7</floor><buildYear>2005</buildYear><cdealDay> </cdealDay></item>
@@ -50,6 +52,19 @@ test('lawdCodes: 구가 있는 시의 시 전체 행은 제외, 세종 1건·전
   assert.ok(codes.includes('41111'));
   assert.ok(codes.includes('36110'));
   assert.ok(codes.includes('29110'));
+});
+
+test('SIDO_BY_PREFIX: 2026 통합 전남광주의 새 접두사 12 포함', () => {
+  assert.equal(SIDO_BY_PREFIX[12], '전남광주');
+});
+
+test('lawd-codes.json: 17개 권역 모두 포함, 전남광주 20곳 이상', () => {
+  const rows = JSON.parse(readFileSync(new URL('../collector/lawd-codes.json', import.meta.url), 'utf8'));
+  const sidos = new Set(rows.map((r) => r.sido));
+  for (const s of ['서울', '부산', '대구', '인천', '대전', '울산', '세종', '경기', '강원', '충북', '충남', '전북', '전남광주', '경북', '경남', '제주']) {
+    assert.ok(sidos.has(s), `${s} 누락`);
+  }
+  assert.ok(rows.filter((r) => r.sido === '전남광주').length >= 20);
 });
 
 test('planMonths: 평시엔 최근 2개월, 백필 미완이면 과거 1개월 추가', () => {

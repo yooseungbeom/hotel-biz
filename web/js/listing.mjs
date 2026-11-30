@@ -1,8 +1,8 @@
 // 매물 분석 탭 — DOM 오케스트레이션 (로직은 listing-lib / permit)
 import { vworldKey, zoneAt, jsonp } from './vworld.mjs';
 import {
-  geocode, fetchBldg, toPermitBldg, fetchExpos, fetchLanduse,
-  zonesFrom, nearestSchoolM, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText, normalizeUnit,
+  geocode, fetchBldg, toPermitBldg, fetchLanduse,
+  zonesFrom, nearestSchoolM, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText,
 } from './listing-lib.mjs';
 import { judgePermits } from './permit.mjs';
 import { fmtWon } from './format.mjs';
@@ -10,9 +10,9 @@ import { fmtWon } from './format.mjs';
 const $ = (id) => document.getElementById(id);
 const SIDO_SHORT = {
   서울특별시: '서울', 부산광역시: '부산', 대구광역시: '대구', 인천광역시: '인천',
-  광주광역시: '광주', 대전광역시: '대전', 울산광역시: '울산', 세종특별자치시: '세종',
+  광주광역시: '전남광주', 대전광역시: '대전', 울산광역시: '울산', 세종특별자치시: '세종',
   경기도: '경기', 강원특별자치도: '강원', 강원도: '강원', 충청북도: '충북', 충청남도: '충남',
-  전북특별자치도: '전북', 전라북도: '전북', 전라남도: '전남', 경상북도: '경북',
+  전북특별자치도: '전북', 전라북도: '전북', 전라남도: '전남광주', 경상북도: '경북',
   경상남도: '경남', 제주특별자치도: '제주', 제주도: '제주', 전남광주통합특별시: '전남광주',
 };
 const PILL = { ok: 'good', cond: 'warn', no: 'bad', unknown: 'none' };
@@ -72,39 +72,10 @@ function renderBldg(rec) {
   $('listing-bldg').hidden = false;
 }
 
-let reqSeq = 0; // 연속 조회 시 이전 비동기 결과가 덮어쓰지 않게
-
 function useRecord(rec) {
   renderBldg(rec);
-  const bldg = toPermitBldg(rec);
-  const box = $('expos-pick');
-  box.hidden = true;
-  if (!bldg.isCollective) { judgeAndRender(bldg, null); return; }
-
-  // 집합건물: 호 단위 전유면적·용도 필요 (도시민박 230㎡ 판정)
-  judgeAndRender(bldg, null);
-  box.innerHTML = `
-    <span class="hint">아파트·다세대는 판정할 호를 입력하세요: </span>
-    <input id="unit-dong" placeholder="동 (예: 102)" style="width:90px" />
-    <input id="unit-ho" placeholder="호 (예: 301)" style="width:90px" />
-    <button class="btn" id="unit-go" type="button">호 조회</button>
-    <span class="note" id="unit-msg"></span>`;
-  box.hidden = false;
-  const load = async () => {
-    const seq = ++reqSeq;
-    const unit = normalizeUnit($('unit-dong').value, $('unit-ho').value);
-    $('unit-msg').textContent = '조회 중…';
-    const r = await fetchExpos(ctx.geo, unit.hoNm ? unit : null);
-    if (seq !== reqSeq) return;
-    if (r.error) { $('unit-msg').textContent = '전유부 조회 실패 — 잠시 후 다시 시도하세요.'; return; }
-    if (r.needUnit) { $('unit-msg').textContent = '세대가 많은 단지입니다 — 동·호를 입력해 주세요.'; return; }
-    if (!r.items.length) { $('unit-msg').textContent = '해당 호를 찾지 못했습니다 — 동·호 표기를 확인하세요.'; return; }
-    const u = r.items[0];
-    $('unit-msg').textContent = `${u.dongNm || ''} ${u.hoNm || ''} · 전유 ${u.area}㎡ · ${u.mainPurpsCdNm || ''}`;
-    judgeAndRender(bldg, Number(u.area) || null, u.mainPurpsCdNm || null);
-  };
-  $('unit-go').addEventListener('click', load);
-  load(); // 소규모 다세대는 동·호 없이도 바로 나옴
+  // 숙박 매물 중심 — 집합건물(아파트 등)의 호별 조회는 하지 않음(사용자 결정 2026-12-01)
+  judgeAndRender(toPermitBldg(rec), null);
 }
 
 async function analyze() {
@@ -163,20 +134,16 @@ async function analyze() {
     useRecord(bldgRes.records[0]);
   }
 
-  const rec0 = bldgRes?.records?.[0];
-  $('septic-note').textContent = rec0 ? '' : '';
-
-  // 실거래 (시도 파일 지연 로딩)
-  const sidoFull = geo.text.split(/\s+/)[0];
-  const short = SIDO_SHORT[sidoFull];
-  const sgg = (geo.text.split(/\s+/).slice(1, 3).join(' ').match(/^(\S+시 \S+구|\S+[시군구])/) || [])[0] || '';
+  // 실거래 (시도 파일 지연 로딩, 시군구 코드로 매칭)
+  const short = SIDO_SHORT[geo.sido];
+  const sggLabel = geo.sgg || geo.sido;
   if (short) {
     if (!tradesCache.has(short)) tradesCache.set(short, await loadJson(`data/trades/${short}.json`));
     const t = tradesCache.get(short);
     if (t?.items?.length) {
-      const near = tradesNear(t.items, sgg, 10);
+      const near = tradesNear(t.items, geo.sigunguCd, 10);
       if (near.list.length) {
-        $('trades-hint').textContent = `· ${sgg} 최근 ${near.list.length}건${near.medianUnitPrice ? ` · ㎡당 중앙값 ${fmtWon(near.medianUnitPrice * 10000)}` : ''}`;
+        $('trades-hint').textContent = `· ${sggLabel} 최근 ${near.list.length}건${near.medianUnitPrice ? ` · ㎡당 중앙값 ${fmtWon(near.medianUnitPrice * 10000)}` : ''}`;
         $('trades-table').innerHTML =
           '<tr><th>계약월</th><th>소재지</th><th>용도</th><th>건물면적</th><th>거래금액</th><th>㎡당</th></tr>' +
           near.list.map((x) => `<tr><td>${x.ym}</td><td>${esc(`${x.dong} ${x.jibun || ''}`)}</td><td>${esc(x.use)}</td><td>${x.buildingArea ?? '-'}㎡</td><td>${fmtWon(x.amountManwon * 10000)}</td><td>${x.unitPrice ? fmtWon(x.unitPrice * 10000) : '-'}</td></tr>`).join('');
@@ -187,8 +154,7 @@ async function analyze() {
 
   // 인근 공매
   if (onbid?.items) {
-    const near = onbidNear(onbid.items, sgg).concat(
-      onbid.items.filter((o) => o.sgg !== sgg && sgg.startsWith(o.sgg) && o.sgg));
+    const near = onbidNear(onbid.items, geo.sido, geo.sgg);
     if (near.length) {
       $('onbid-near').innerHTML = onbidListHtml(near.slice(0, 5));
       $('listing-onbid-near').hidden = false;

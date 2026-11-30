@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   geocode, fetchBldg, pickBldgRecord, toPermitBldg, nearestSchoolM,
-  tradesNear, isEupMyeon, zonesFrom, fetchLanduse, eupMyeonFromText, normalizeUnit, fetchExpos,
+  tradesNear, isEupMyeon, zonesFrom, fetchLanduse, eupMyeonFromText, normalizeUnit, fetchExpos, onbidNear,
 } from '../web/js/listing-lib.mjs';
 
 const geoResp = (over = {}) => ({
@@ -91,15 +91,41 @@ test('nearestSchoolM: 학교 데이터 없으면 null', () => {
   assert.equal(nearestSchoolM(36.8, 127.1, null), null);
 });
 
+test('geocode: 시도·시군구 이름도 반환(level1/level2)', async () => {
+  const g = await geocode('x', 'KEY', async () => geoResp());
+  assert.equal(g.sido, '충청남도');
+  assert.equal(g.sgg, '천안시 동남구');
+});
+
+test('tradesNear: 시군구 코드로 매칭(세종처럼 이름 파싱이 안 되는 곳도)', () => {
+  const items = [
+    { sggCd: '36110', sgg: '세종특별자치시', ym: '2026-10', unitPrice: 50 },
+    { sggCd: '44131', sgg: '천안시 동남구', ym: '2026-10', unitPrice: 999 },
+  ];
+  const r = tradesNear(items, '36110');
+  assert.equal(r.list.length, 1);
+  assert.equal(r.list[0].sgg, '세종특별자치시');
+});
+
+test('onbidNear: 같은 이름의 구라도 다른 시도는 제외', () => {
+  const items = [
+    { sido: '서울특별시', sgg: '중구', name: 'A' },
+    { sido: '부산광역시', sgg: '중구', name: 'B' },
+    { sido: '충청남도', sgg: '천안시', name: 'C' },
+  ];
+  assert.deepEqual(onbidNear(items, '서울특별시', '중구').map((o) => o.name), ['A']);
+  assert.deepEqual(onbidNear(items, '충청남도', '천안시 동남구').map((o) => o.name), ['C']); // 공매는 시 단위로 오기도 함
+});
+
 test('tradesNear: 같은 시군구 최근 N건 + ㎡당가 중앙값', () => {
   const items = [
-    { sgg: '천안시 동남구', ym: '2026-10', unitPrice: 100 },
-    { sgg: '천안시 동남구', ym: '2026-09', unitPrice: 300 },
-    { sgg: '천안시 동남구', ym: '2026-08', unitPrice: 200 },
-    { sgg: '아산시', ym: '2026-10', unitPrice: 999 },
-    { sgg: '천안시 동남구', ym: '2026-07', unitPrice: null },
+    { sggCd: '44131', ym: '2026-10', unitPrice: 100 },
+    { sggCd: '44131', ym: '2026-09', unitPrice: 300 },
+    { sggCd: '44131', ym: '2026-08', unitPrice: 200 },
+    { sggCd: '44200', ym: '2026-10', unitPrice: 999 },
+    { sggCd: '44131', ym: '2026-07', unitPrice: null },
   ];
-  const r = tradesNear(items, '천안시 동남구', 2);
+  const r = tradesNear(items, '44131', 2);
   assert.equal(r.list.length, 2);
   assert.equal(r.list[0].ym, '2026-10');
   assert.equal(r.medianUnitPrice, 200); // null 제외한 [100,300,200] 중앙값
