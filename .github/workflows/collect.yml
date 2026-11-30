@@ -54,20 +54,31 @@ jobs:
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         run: node collector/trades.mjs
-      - name: 공매·학교 수집
+      - name: 공매 숙박 물건 수집 (온비드)
         continue-on-error: true
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+        run: node collector/onbid.mjs
+      - name: 학교 좌표 수집 (월 1회 갱신)
+        continue-on-error: true
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+        run: node collector/schools.mjs
+      - name: 누적 데이터를 배포 폴더로 복사 (수집 성패와 무관)
         run: |
-          node collector/onbid.mjs
-          node collector/schools.mjs
+          mkdir -p web/data/trades
+          if [ -d data/trades ]; then cp -f data/trades/*.json web/data/trades/ 2>/dev/null || true; fi
+          if [ -f data/schools/schools.json ]; then cp -f data/schools/schools.json web/data/schools.json; fi
       - name: 누적 데이터 커밋 (실거래 증분)
         continue-on-error: true
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/trades data/trades-state.json data/schools 2>/dev/null || true
-          git diff --cached --quiet || { git commit -m "data: 실거래·학교 누적 갱신 [skip ci]" && git push; }
+          if ! git diff --cached --quiet; then
+            git commit -m "data: 실거래·학교 누적 갱신 [skip ci]"
+            git pull --rebase origin main && git push origin HEAD:main
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
