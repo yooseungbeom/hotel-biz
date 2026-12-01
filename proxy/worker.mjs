@@ -72,6 +72,98 @@ async function callHubRetry(op, params, env, fetchImpl, { tries = 3, retryDelayM
   return r;
 }
 
+// ── 건축 인허가(건축HUB ArchPmsHubService) — 같은 법정동, 최근 N년, 숙박시설만 ──
+const PMS_BASE = 'https://apis.data.go.kr/1613000/ArchPmsHubService';
+const PERMIT_FIELDS = ['platPlc', 'bldNm', 'archGbCdNm', 'archPmsDay', 'stcnsSchedDay', 'realStcnsDay', 'useAprDay', 'totArea', 'platArea', 'jiyukCdNm', 'hoCnt'];
+const PERMIT_MAX_PAGES = 20; // 100건 × 20 = 2,000건 (해운대 중동 최근 3년 ≈ 586건)
+const ymd = (d) => d.toISOString().slice(0, 10).replace(/-/g, '');
+
+async function handlePermits(q, env, fetchImpl, opts, allow) {
+  const sigunguCd = q.get('sigunguCd');
+  const bjdongCd = q.get('bjdongCd');
+  if (!sigunguCd || !bjdongCd) return json({ error: 'bad_request' }, 400, allow);
+  const years = Math.min(Math.max(Number(q.get('years')) || 3, 1), 10);
+  const now = opts.now || new Date();
+  const fromD = new Date(now); fromD.setUTCFullYear(fromD.getUTCFullYear() - years);
+  const from = ymd(fromD);
+  const to = ymd(now);
+  const items = [];
+  let scanned = 0;
+  let total = 0;
+  let truncated = false;
+  for (let page = 1; ; page++) {
+    const qs = new URLSearchParams({ sigunguCd, bjdongCd, startDate: from, endDate: to, _type: 'json', numOfRows: '100', pageNo: String(page) });
+    let data;
+    try {
+      const res = await fetchImpl(`${PMS_BASE}/getApBasisOulnInfo?serviceKey=${env.DATA_GO_KR_KEY}&${qs}`);
+      const text = await res.text();
+      if (text.trimStart().startsWith('<')) {
+        const code = (text.match(/<returnReasonCode>\s*(\d+)/) || [])[1];
+        return json({ error: code === '22' ? 'quota' : 'upstream', detail: code || 'xml' }, 502, allow);
+      }
+      data = JSON.parse(text);
+    } catch {
+      return json({ error: 'upstream', detail: 'network' }, 502, allow);
+    }
+    const body = data?.response?.body;
+    total = Number(body?.totalCount || 0);
+    const rows = [].concat(body?.items?.item || []);
+    scanned += rows.length;
+    for (const r of rows) {
+      if (!String(r.mainPurpsCdNm || '').includes('숙박')) continue;
+      const o = {};
+      for (const f of PERMIT_FIELDS) if (r[f] !== undefined && String(r[f]).trim() !== '') o[f] = r[f];
+      items.push(o);
+    }
+    if (!rows.length || page * 100 >= total) break;
+    if (page >= PERMIT_MAX_PAGES) { truncated = true; break; }
+  }
+  return json({ items, scanned: Math.max(scanned, total), total, from, to, truncated }, 200, allow);
+}
+
+// ── 상가(상권)정보 반경 조회(소상공인시장진흥공단) — 전체·숙박(I1)·음식(I2) 건수 + 숙박업소 목록 ──
+const STORE_URL = 'https://apis.data.go.kr/B553077/api/open/sdsc2/storeListInRadius';
+
+async function storeCall(params, env, fetchImpl) {
+  const qs = new URLSearchParams({ ...params, type: 'json' });
+  const res = await fetchImpl(`${STORE_URL}?serviceKey=${env.DATA_GO_KR_KEY}&${qs}`);
+  const text = await res.text();
+  if (text.trimStart().startsWith('<')) {
+    const code = (text.match(/<returnReasonCode>\s*(\d+)/) || [])[1];
+    throw Object.assign(new Error('upstream'), { code: code === '22' ? 'quota' : 'upstream' });
+  }
+  const j = JSON.parse(text);
+  const rc = j?.header?.resultCode;
+  if (rc === '03') return { total: 0, items: [], stdrYm: j?.header?.stdrYm || null }; // 결과 없음
+  if (rc && rc !== '00') throw Object.assign(new Error('upstream'), { code: 'upstream' });
+  return { total: Number(j?.body?.totalCount || 0), items: [].concat(j?.body?.items || []), stdrYm: j?.header?.stdrYm || null };
+}
+
+async function handleStores(q, env, fetchImpl, allow) {
+  const cx = q.get('cx');
+  const cy = q.get('cy');
+  if (!cx || !cy) return json({ error: 'bad_request' }, 400, allow);
+  const radius = String(Math.min(Math.max(Number(q.get('radius')) || 500, 100), 1000));
+  const base = { radius, cx, cy };
+  try {
+    const [all, lod, food] = await Promise.all([
+      storeCall({ ...base, numOfRows: '1', pageNo: '1' }, env, fetchImpl),
+      storeCall({ ...base, indsLclsCd: 'I1', numOfRows: '200', pageNo: '1' }, env, fetchImpl),
+      storeCall({ ...base, indsLclsCd: 'I2', numOfRows: '1', pageNo: '1' }, env, fetchImpl),
+    ]);
+    return json({
+      radius: Number(radius),
+      stdrYm: all.stdrYm || lod.stdrYm || food.stdrYm,
+      total: all.total,
+      lodging: lod.total,
+      food: food.total,
+      lodgingList: lod.items.map((s) => ({ name: s.bizesNm, kind: s.indsSclsNm, lng: Number(s.lon), lat: Number(s.lat) })),
+    }, 200, allow);
+  } catch (e) {
+    return json({ error: e.code || 'upstream' }, 502, allow);
+  }
+}
+
 export async function handleRequest(request, env, fetchImpl = fetch, opts = {}) {
   const origin = request.headers.get('Origin');
   const allow = allowedOrigin(origin);
@@ -81,6 +173,9 @@ export async function handleRequest(request, env, fetchImpl = fetch, opts = {}) 
 
   const url = new URL(request.url);
   const q = url.searchParams;
+
+  if (url.pathname === '/permits') return handlePermits(q, env, fetchImpl, opts, allow);
+  if (url.pathname === '/stores') return handleStores(q, env, fetchImpl, allow);
 
   if (url.pathname === '/bldg' || url.pathname === '/expos' || url.pathname === '/septic') {
     const params = {};

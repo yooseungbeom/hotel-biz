@@ -3,6 +3,7 @@ import { vworldKey, zoneAt, jsonp } from './vworld.mjs';
 import {
   geocode, fetchBldg, toPermitBldg, fetchLanduse,
   zonesFrom, nearestSchool, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText, onbidAddress, onbidBidLabel, fairPriceRange, fetchLandInfo,
+  fetchPermits, permitPipeline, fetchStores,
   fetchSeptic,
 } from './listing-lib.mjs';
 import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts } from './permit.mjs';
@@ -158,6 +159,59 @@ function renderLand(s) {
   $('listing-land').hidden = false;
 }
 
+// ── 주변 숙박시설 건축 인허가(공급 예정) — 사실 데이터: 세움터 인허가 ──
+const day8 = (d) => (/^\d{8}$/.test(String(d || '').trim()) ? `${String(d).slice(0, 4)}.${String(d).slice(4, 6)}.${String(d).slice(6, 8)}` : '–');
+const shortPlc = (p) => String(p || '').split(/\s+/).slice(-2).join(' ').replace(/번지$/, '');
+function renderPermits(p, geo) {
+  if (!p || p.error) { $('listing-permits').hidden = true; return; }
+  const pl = permitPipeline(p.items);
+  const dong = String(geo.text || '').split(/\s+/).find((t) => /[동리가]$/.test(t) && !/[시군구]$/.test(t)) || '같은 법정동';
+  const started = pl.pending.filter((x) => x.stage === '착공').length;
+  const kpis = [
+    ['신축 공급 예정 (사용승인 전)', `${pl.pending.length}건`, pl.pending.length ? 'neg' : ''],
+    ['그중 착공', `${started}건`],
+    ['예정 연면적 합계 (신축)', pl.pendingArea ? `${Math.round(pl.pendingArea).toLocaleString('ko-KR')}㎡` : '–'],
+    ['신축 준공', `${pl.done.length}건`],
+    ['기존 건물 변경 (용도변경·증축 등)', `${pl.changes.length}곳`],
+  ];
+  $('permits-kpis').innerHTML = kpis.map(([l, v, cls]) =>
+    `<div class="kpi"><div class="l" title="${esc(l)}">${esc(l)}</div><div class="v ${cls || ''}">${esc(v)}</div></div>`).join('');
+  const rows = [...pl.pending, ...pl.done.map((d) => ({ ...d, stage: '준공' })), ...pl.changes.map((c) => ({ ...c, stage: '변경' }))].slice(0, 15);
+  $('permits-table').innerHTML = rows.length
+    ? `<thead><tr><th>단계</th><th>구분</th><th>위치</th><th class="num">연면적</th><th>허가일</th><th>착공·준공일</th></tr></thead><tbody>${rows.map((r) => `
+      <tr><td><span class="stage ${r.stage}">${r.stage}</span></td><td>${esc(r.archGbCdNm || '')}${r.count > 1 ? ` ×${r.count}` : ''}</td>
+      <td title="${esc(r.platPlc || '')}">${esc(shortPlc(r.platPlc))}${r.bldNm && !/^\s*$/.test(r.bldNm) ? ` <small>${esc(String(r.bldNm).slice(0, 18))}</small>` : ''}</td>
+      <td class="num">${r.stage === '변경' ? `<small>건물 전체 ${r.totArea ? Math.round(r.totArea).toLocaleString('ko-KR') : '?'}㎡</small>` : r.totArea ? `${Math.round(r.totArea).toLocaleString('ko-KR')}㎡` : '–'}</td>
+      <td>${day8(r.archPmsDay)}</td><td>${r.stage === '준공' ? day8(r.useAprDay) : r.stage === '착공' ? day8(r.realStcnsDay) : '–'}</td></tr>`).join('')}</tbody>`
+    : '';
+  $('permits-hint').textContent = `· ${dong} · 최근 3년`;
+  $('permits-source').innerHTML = `ℹ️ 출처: 국토교통부 건축HUB 건축인허가(세움터) — ${esc(dong)}의 인허가 ${Number(p.scanned || 0).toLocaleString('ko-KR')}건(갱신일 ${day8(p.from)}~${day8(p.to)}) 중 주용도 '숙박시설'(일반·생활·관광숙박 포함) ${p.items.length}건.`
+    + ' 신축 공급 예정 = 신축 허가·착공 후 아직 사용승인이 없는 건(허가 후 1년 안에 착공하지 않으면 허가가 취소될 수 있어 — 건축법 제11조 — 모두 지어진다는 보장은 없음).'
+    + ' 용도변경·증축·대수선은 건물 일부(호실)일 수 있어 공급 면적에 넣지 않았고, 표의 면적은 건물 전체 연면적입니다.'
+    + (p.truncated ? ' ⚠️ 인허가가 매우 많은 동이라 최근 2,000건까지만 확인했습니다.' : '')
+    + (rows.length ? '' : ' 이 동에서는 최근 3년간 숙박시설 인허가가 없습니다.');
+  $('listing-permits').hidden = false;
+}
+
+// ── 반경 상권 — 사실 데이터: 소상공인 상가(상권)정보 ──
+function renderStores(s) {
+  if (!s || s.error) { $('listing-stores').hidden = true; return; }
+  const kpis = [
+    ['전체 상가', `${s.total.toLocaleString('ko-KR')}곳`],
+    ['숙박업소', `${s.lodging.toLocaleString('ko-KR')}곳`],
+    ['음식점·카페', `${s.food.toLocaleString('ko-KR')}곳`],
+  ];
+  $('stores-kpis').innerHTML = kpis.map(([l, v]) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div></div>`).join('');
+  const mix = {};
+  for (const x of s.lodgingList || []) mix[x.kind || '기타'] = (mix[x.kind || '기타'] || 0) + 1;
+  const mixTxt = Object.entries(mix).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)} <b>${n}</b>`).join(' · ');
+  $('stores-mix').innerHTML = s.lodging ? `🛏️ 숙박업소 구성: ${mixTxt}` : '🛏️ 반경 안에 등록된 숙박업소가 없습니다.';
+  const ym = s.stdrYm && /^\d{6}$/.test(s.stdrYm) ? `${s.stdrYm.slice(0, 4)}년 ${Number(s.stdrYm.slice(4))}월` : '최신';
+  $('stores-hint').textContent = `· 매물 반경 ${s.radius}m`;
+  $('stores-source').innerHTML = `ℹ️ 출처: 소상공인시장진흥공단 상가(상권)정보 ${ym} 기준 — 매물 좌표 반경 ${s.radius}m 안 사업장 수(직선거리). 사업자 등록·현장조사 기반이라 최근 개·폐업은 늦게 반영될 수 있습니다.`;
+  $('listing-stores').hidden = false;
+}
+
 let septicSeq = 0;
 async function renderSeptic() {
   const el = $('septic-info');
@@ -188,7 +242,7 @@ async function analyze() {
   const addr = $('listing-addr').value.trim();
   if (!addr) return;
   status('조회 중…');
-  for (const id of ['listing-result', 'listing-bldg', 'listing-land', 'listing-manual', 'listing-trades', 'listing-onbid-near', 'listing-loc']) $(id).hidden = true;
+  for (const id of ['listing-result', 'listing-bldg', 'listing-land', 'listing-manual', 'listing-trades', 'listing-permits', 'listing-stores', 'listing-onbid-near', 'listing-loc']) $(id).hidden = true;
   $('listing-addr-echo').textContent = ''; // 이전 검색 주소 잔상 제거
   $('listing-pick').hidden = true;
   $('expos-pick').hidden = true;
@@ -213,6 +267,8 @@ async function analyze() {
   // 병렬: 토지이용계획 / 건축물대장 / 학교 / 토지특성·공시지가(판정과 무관 — 도착하는 대로 표시)
   const pnu = geo.pnu;
   fetchLandInfo(pnu, key, jsonp).then((s) => { if (ctx.geo?.pnu === pnu) renderLand(s); });
+  fetchPermits(geo).then((p) => { if (ctx.geo?.pnu === pnu) renderPermits(p, geo); }).catch(() => {});
+  fetchStores(geo).then((s) => { if (ctx.geo?.pnu === pnu) renderStores(s); }).catch(() => {});
   const [landuses, bldgRes] = await Promise.all([
     fetchLanduse(geo.pnu, key, jsonp),
     fetchBldg(geo).catch(() => null),

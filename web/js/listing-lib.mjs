@@ -228,6 +228,48 @@ export async function fetchLanduse(pnu, key, jsonpImpl) {
   }
 }
 
+// ── 주변 숙박시설 건축 인허가(건축HUB, Worker 경유) ─────────────
+export async function fetchPermits(geo, fetchImpl = fetch, years = 3) {
+  const qs = new URLSearchParams({ sigunguCd: geo.sigunguCd, bjdongCd: geo.bjdongCd, years: String(years) });
+  const res = await fetchImpl(`${WORKER_URL}/permits?${qs}`);
+  if (!res.ok) throw new Error(`permits ${res.status}`);
+  return JSON.parse(await res.text());
+}
+
+const blankDay = (d) => !String(d || '').trim();
+/**
+ * 인허가 목록 → 신축 공급 예정(사용승인 전: 허가/착공) · 신축 준공 · 기존 건물 변경(용도변경·증축·대수선 등).
+ * 기존 건물 변경은 건물 일부(호실)일 수 있고 totArea가 건물 전체라, 공급량(면적)에 넣지 않는다(2026-12-01 실측:
+ * 해운대 우동 연면적 61,047㎡ 건물의 반복 용도변경). 같은 지번·같은 구분은 허가일이 가장 늦은 1건만.
+ */
+export function permitPipeline(items) {
+  const latest = new Map();
+  const counts = new Map();
+  for (const it of items || []) {
+    const k = `${it.platPlc || Math.random()}|${it.archGbCdNm || ''}`;
+    counts.set(k, (counts.get(k) || 0) + 1);
+    const cur = latest.get(k);
+    if (!cur || String(it.archPmsDay || '') > String(cur.archPmsDay || '')) latest.set(k, it);
+  }
+  const byPms = (a, b) => String(b.archPmsDay || '').localeCompare(String(a.archPmsDay || ''));
+  const all = [...latest.entries()].map(([k, i]) => ({ ...i, count: counts.get(k) }));
+  const isNew = (i) => String(i.archGbCdNm || '').includes('신축');
+  const pending = all.filter((i) => isNew(i) && blankDay(i.useAprDay))
+    .map((i) => ({ ...i, stage: blankDay(i.realStcnsDay) ? '허가' : '착공' })).sort(byPms);
+  const done = all.filter((i) => isNew(i) && !blankDay(i.useAprDay))
+    .sort((a, b) => String(b.useAprDay).localeCompare(String(a.useAprDay)));
+  const changes = all.filter((i) => !isNew(i)).sort(byPms);
+  return { pending, done, changes, pendingArea: pending.reduce((s, i) => s + (Number(i.totArea) || 0), 0) };
+}
+
+// ── 반경 상권(소상공인 상가정보, Worker 경유) ─────────────────────
+export async function fetchStores(geo, fetchImpl = fetch, radius = 500) {
+  const qs = new URLSearchParams({ cx: String(geo.lng), cy: String(geo.lat), radius: String(radius) });
+  const res = await fetchImpl(`${WORKER_URL}/stores?${qs}`);
+  if (!res.ok) throw new Error(`stores ${res.status}`);
+  return JSON.parse(await res.text());
+}
+
 // ── 토지 특성·개별공시지가 (브이월드 NED, JSONP) ──────────────
 const asArr = (x) => (Array.isArray(x) ? x : x ? [x] : []);
 const latestUpd = (rows) => rows.reduce((a, b) => (String(b.lastUpdtDt || '') >= String(a.lastUpdtDt || '') ? b : a));

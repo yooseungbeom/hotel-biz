@@ -449,3 +449,29 @@ test('nearestSchool: 가장 가까운 시설의 거리·이름·종류(유치원
   assert.ok(r.distM > 100 && r.distM < 130);
   assert.equal(nearestSchool(1, 1, []), null);
 });
+
+import { permitPipeline, fetchPermits, fetchStores } from '../web/js/listing-lib.mjs';
+test('permitPipeline: 신축만 공급 예정·신축 준공으로, 용도변경·증축 등은 기존 건물 변경으로 분리(면적 합계 제외)', () => {
+  const r = permitPipeline([
+    { platPlc: 'A 1번지', archGbCdNm: '신축', archPmsDay: '20250301', realStcnsDay: '20250601', totArea: 1200 },
+    { platPlc: 'A 2번지', archGbCdNm: '신축', archPmsDay: '20260101', totArea: 300 },
+    { platPlc: 'A 3번지', archGbCdNm: '신축', archPmsDay: '20230505', useAprDay: '20240901', totArea: 500 },
+    { platPlc: 'B 9번지', archGbCdNm: '용도변경', archPmsDay: '20240926', totArea: 61047 },
+    { platPlc: 'B 9번지', archGbCdNm: '용도변경', archPmsDay: '20260819', totArea: 61047 },
+    { platPlc: 'C 5번지', archGbCdNm: '증축', archPmsDay: '20250101', totArea: 800 },
+  ]);
+  assert.deepEqual(r.pending.map((p) => [p.platPlc, p.stage]), [['A 2번지', '허가'], ['A 1번지', '착공']]);
+  assert.deepEqual(r.done.map((p) => p.platPlc), ['A 3번지']);
+  assert.equal(r.pendingArea, 1500);
+  // 같은 지번 반복 용도변경은 최신 1건, 지번 수로 셈
+  assert.deepEqual(r.changes.map((c) => [c.platPlc, c.archGbCdNm, c.count]), [['B 9번지', '용도변경', 2], ['C 5번지', '증축', 1]]);
+});
+
+test('fetchPermits/fetchStores: Worker 경로와 파라미터', async () => {
+  const urls = [];
+  const f = async (u) => { urls.push(String(u)); return { ok: true, text: async () => '{"items":[],"radius":500}' }; };
+  await fetchPermits({ sigunguCd: '44131', bjdongCd: '10500' }, f);
+  await fetchStores({ lat: 36.8, lng: 127.15 }, f);
+  assert.match(urls[0], /\/permits\?sigunguCd=44131&bjdongCd=10500&years=3/);
+  assert.match(urls[1], /\/stores\?cx=127\.15&cy=36\.8&radius=500/);
+});

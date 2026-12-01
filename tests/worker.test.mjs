@@ -155,3 +155,69 @@ test('worker: OPTIONS 프리플라이트는 204 + 허용 헤더', async () => {
   assert.equal(res.status, 204);
   assert.equal(res.headers.get('Access-Control-Allow-Origin'), GH);
 });
+
+// ── /permits: 같은 법정동의 최근 N년 건축 인허가 중 숙박시설만 ──
+test('worker: /permits는 건축인허가(getApBasisOulnInfo)를 기간 필터로 페이지 순회해 숙박시설만', async () => {
+  const urls = [];
+  const page = (items, total) => new Response(JSON.stringify({ response: { header: { resultCode: '00' }, body: { items: { item: items }, totalCount: total } } }));
+  const fetchImpl = async (url) => {
+    urls.push(String(url));
+    const p = Number(String(url).match(/pageNo=(\d+)/)[1]);
+    if (p === 1) return page([
+      { platPlc: 'A동 1번지', mainPurpsCdNm: '숙박시설', archGbCdNm: '신축', archPmsDay: '20250301', realStcnsDay: '20250601', useAprDay: ' ', totArea: 1200, secret: 1 },
+      { platPlc: 'A동 2번지', mainPurpsCdNm: '단독주택', archGbCdNm: '신축', archPmsDay: '20250101' },
+    ], 150);
+    return page([{ platPlc: 'A동 3번지', mainPurpsCdNm: '숙박시설', archGbCdNm: '용도변경', archPmsDay: '20240505', useAprDay: '20240901', totArea: 500 }], 150);
+  };
+  const res = await handleRequest(req('/permits?sigunguCd=26350&bjdongCd=10500'), ENV, fetchImpl, { now: new Date('2026-12-01T00:00:00Z') });
+  const body = await res.json();
+  assert.equal(urls.length, 2);
+  assert.match(urls[0], /ArchPmsHubService\/getApBasisOulnInfo/);
+  assert.match(urls[0], /startDate=20231201/);
+  assert.match(urls[0], /endDate=20261201/);
+  assert.equal(body.scanned, 150);
+  assert.deepEqual(body.items.map((i) => i.platPlc), ['A동 1번지', 'A동 3번지']);
+  assert.equal(body.items[0].secret, undefined);
+  assert.equal(body.items[0].useAprDay, undefined); // 공백 값은 제거
+  assert.equal(body.from, '20231201');
+});
+
+test('worker: /permits 최대 페이지 상한(20) — 초대형 동에서 무한 호출 방지', async () => {
+  let n = 0;
+  const fetchImpl = async () => { n++; return new Response(JSON.stringify({ response: { header: { resultCode: '00' }, body: { items: { item: [{ mainPurpsCdNm: '업무시설' }] }, totalCount: 99999 } } })); };
+  const body = await (await handleRequest(req('/permits?sigunguCd=1&bjdongCd=1'), ENV, fetchImpl, { now: new Date('2026-12-01') })).json();
+  assert.equal(n, 20);
+  assert.equal(body.truncated, true);
+});
+
+// ── /stores: 반경 상가 수(전체·숙박·음식) + 숙박업소 목록 ──
+test('worker: /stores는 상가정보 반경 조회로 전체·숙박(I1)·음식(I2) 건수와 숙박 목록', async () => {
+  const urls = [];
+  const fetchImpl = async (url) => {
+    const u = String(url); urls.push(u);
+    const cd = (u.match(/indsLclsCd=(\w+)/) || [])[1];
+    const total = cd === 'I1' ? 2 : cd === 'I2' ? 284 : 1041;
+    const items = cd === 'I1' ? [
+      { bizesNm: '칼라모텔', indsSclsNm: '여관/모텔', lon: 127.15, lat: 36.80, flrNo: '', secret: 1 },
+      { bizesNm: '목화장여관', indsSclsNm: '여관/모텔', lon: 127.151, lat: 36.801 },
+    ] : [];
+    return new Response(JSON.stringify({ header: { resultCode: '00', stdrYm: '202609' }, body: { totalCount: total, items } }));
+  };
+  const body = await (await handleRequest(req('/stores?cx=127.1513&cy=36.8018'), ENV, fetchImpl)).json();
+  assert.ok(urls.every((u) => u.includes('storeListInRadius') && u.includes('radius=500')));
+  assert.deepEqual([body.total, body.lodging, body.food, body.stdrYm, body.radius], [1041, 2, 284, '202609', 500]);
+  assert.deepEqual(body.lodgingList[0], { name: '칼라모텔', kind: '여관/모텔', lng: 127.15, lat: 36.8 });
+});
+
+test('worker: /stores 결과 없음(resultCode 03)은 0건', async () => {
+  const fetchImpl = async () => new Response(JSON.stringify({ header: { resultCode: '03', resultMsg: 'NODATA_ERROR' } }));
+  const body = await (await handleRequest(req('/stores?cx=127&cy=36&radius=300'), ENV, fetchImpl)).json();
+  assert.deepEqual([body.total, body.lodging, body.food, body.radius], [0, 0, 0, 300]);
+});
+
+test('worker: /stores 반경은 최대 1000m, 좌표 누락은 400', async () => {
+  let u = '';
+  await handleRequest(req('/stores?cx=127&cy=36&radius=5000'), ENV, async (url) => { u = String(url); return new Response('{"header":{"resultCode":"03"}}'); });
+  assert.match(u, /radius=1000/);
+  assert.equal((await handleRequest(req('/stores?cx=127'), ENV, async () => null)).status, 400);
+});
