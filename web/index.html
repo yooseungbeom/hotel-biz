@@ -132,7 +132,11 @@
           <button class="chip" id="map-zone" aria-pressed="false"><span>용도지역</span></button>
           <select id="map-zone-sel" aria-label="용도지역 종류 선택" disabled title="'용도지역'을 켜면 선택할 수 있어요"></select>
         </div>
+        <div class="map-controls">
+          <label class="sel"><span>🌏 외국인 숙박 형태 (시·도)</span><select id="map-ivs" aria-label="외국인 숙박 형태 시도별 지표 선택"></select></label>
+        </div>
         <div class="zone-legend" id="zone-legend" hidden></div>
+        <div class="zone-legend" id="ivs-legend" hidden></div>
         <div class="note" id="map-load-note" style="margin-bottom:8px" hidden></div>
         <div id="map-container"></div>
         <p class="note" style="margin-top:8px">점 색 = 업종. 확대하면 개별 숙소, 축소하면 묶음(숫자)으로 표시됩니다.</p>
@@ -321,6 +325,8 @@
         <h2>🌏 외국인 관광객이 묵은 숙박시설 <span class="hint" id="ivs-hint"></span></h2>
         <div id="ivs-kpis" class="kpis"></div>
         <div class="lst-table-wrap"><table class="lst-table" id="ivs-table"></table></div>
+        <p class="lst-mix" id="ivs-party-title" hidden></p>
+        <div class="lst-table-wrap"><table class="lst-table" id="ivs-party"></table></div>
         <p class="basis-note" id="ivs-source"></p>
       </div>
 

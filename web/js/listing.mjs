@@ -247,21 +247,49 @@ function renderLicensed(r) {
 // ── 외국인 관광객 숙박 형태 — 국가승인통계 외래관광객조사(설문, 시도 단위) ──
 const IVS_SHORT = ['호텔', '친지 집', '게스트하우스·호스텔', '민박·펜션', '모텔·여관', '기숙사·연수원', '콘도·리조트', '기타'];
 let ivsData;
+const PARTY_COLS = ['혼자', '2명', '3명', '4명', '5명 이상'];
+const PARTY_LODGE = ['호텔', '게스트하우스/호스텔', '민박/펜션', '모텔/여관'];
 function renderIvs(data, geo) {
-  const s = ivsFor(data, geo.sido, geo.sgg);
+  const s = ivsFor(data?.lodging, geo.sido, geo.sgg);
   if (!s) { $('listing-ivs').hidden = true; return; }
+  const L = data.lodging;
   const pct = (v) => (v == null ? '–' : `${v}%`);
+  const trend = L.bySido[s.sido]?.trend || {};
+  const years = Object.keys(trend).sort();
+  const first = years[0];
+  const delta = (i) => (first && first !== String(L.year) && trend[first]?.[i] != null && s.all[i] != null
+    ? ` <small>(${first}년 ${trend[first][i]}%)</small>` : '');
   $('ivs-kpis').innerHTML = [0, 2, 3, 4].map((i) =>
-    `<div class="kpi"><div class="l">${IVS_SHORT[i]}</div><div class="v">${pct(s.all[i])}</div></div>`).join('');
-  const rows = [['전체', s.all], ...Object.entries(s.trip), ...Object.entries(s.nat || {})];
-  $('ivs-table').innerHTML = `<thead><tr><th>구분</th>${IVS_SHORT.map((c) => `<th class="num">${c}</th>`).join('')}</tr></thead><tbody>${rows.map(([n, a], i) =>
-    `<tr${i === 0 ? ' style="font-weight:600"' : ''}><td>${esc(n)}</td>${a.map((v) => `<td class="num">${pct(v)}</td>`).join('')}</tr>`).join('')}</tbody>`;
-  $('ivs-hint').textContent = `· ${s.sido} · ${data.year}년`;
-  $('ivs-source').innerHTML = `ℹ️ 출처: 문화체육관광부·한국문화관광연구원 「외래관광객조사」 ${data.year}년(국가승인통계, KOSIS) — ${esc(s.sido)}을(를) 방문한 외국인 관광객이 응답한 이용 숙박시설 비율입니다. 이 매물·동네가 아니라 <b>시·도 전체 평균</b>이에요.`
+    `<div class="kpi"><div class="l">${IVS_SHORT[i]}</div><div class="v">${pct(s.all[i])}${delta(i)}</div></div>`).join('');
+  const rows = [
+    ...years.filter((y) => y !== String(L.year)).map((y) => [`전체 ${y}년`, trend[y], 'color:var(--text-2)']),
+    [`전체 ${L.year}년`, s.all, 'font-weight:600'],
+    ...Object.entries(s.trip).map(([n, a]) => [`${n} (${L.year})`, a]),
+    ...Object.entries(s.nat || {}).map(([n, a]) => [`${n} (${L.year})`, a]),
+  ];
+  $('ivs-table').innerHTML = `<thead><tr><th>구분</th>${IVS_SHORT.map((c) => `<th class="num">${c}</th>`).join('')}</tr></thead><tbody>${rows.map(([n, a, st]) =>
+    `<tr${st ? ` style="${st}"` : ''}><td>${esc(n)}</td>${a.map((v) => `<td class="num">${pct(v)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  // 일행 규모 (원자료 자체 집계)
+  const P = data.party;
+  const ps = P?.bySido?.[s.sido];
+  const prow = (label, arr, st) => `<tr${st ? ` style="${st}"` : ''}><td>${esc(label)}</td>${arr.map((v) => `<td class="num">${pct(v)}</td>`).join('')}</tr>`;
+  if (ps) {
+    const lodgeRows = PARTY_LODGE.filter((k) => P.byLodging?.[k]).map((k) => prow(`전국 · ${k} 이용객`, P.byLodging[k].party));
+    $('ivs-party-title').hidden = false;
+    $('ivs-party-title').innerHTML = `👥 <b>일행 규모</b> (본인 포함, ${P.year}년) — 1인실·2인실 수요를 가늠하는 참고값`;
+    $('ivs-party').innerHTML = `<thead><tr><th>구분</th>${PARTY_COLS.map((c) => `<th class="num">${c}</th>`).join('')}</tr></thead><tbody>`
+      + prow(`${s.sido}에서 숙박한 외국인 (${ps.n.toLocaleString('ko-KR')}명)`, ps.party, 'font-weight:600')
+      + (ps.partyIndep ? prow('　그중 개별여행·에어텔', ps.partyIndep) : '')
+      + lodgeRows.join('') + '</tbody>';
+  } else { $('ivs-party-title').hidden = true; $('ivs-party').innerHTML = ''; }
+  $('ivs-hint').textContent = `· ${s.sido} · ${years.length > 1 ? `${years[0]}~` : ''}${L.year}년`;
+  $('ivs-source').innerHTML = `ℹ️ 출처: 문화체육관광부·한국문화관광연구원 「외래관광객조사」(국가승인통계) — 숙박시설 비율은 KOSIS 공표값, 일행 규모는 ${P?.year ?? ''}년 원자료(관광지식정보시스템)를 조사 가중치로 직접 집계한 값입니다(같은 방법으로 KOSIS 숙박시설 비율을 17개 시·도 모두 그대로 재현해 검증).`
+    + ` 이 매물·동네가 아니라 <b>${esc(s.sido)}을(를) 방문한 외국인 전체 평균</b>이에요.`
     + ' 에어비앤비 같은 공유숙박은 따로 나뉘지 않아 민박·펜션, 게스트하우스, 기타 등에 섞여 있습니다.'
-    + ' 객실 유형(1인실·2인실·다인실)별 예약 비율과 동반자 구성은 공개된 통계가 없어 보여드릴 수 없습니다.'
-    + (s.missing.length ? ` '–'는 이 시·도 표에 없는 유형(응답 없음)입니다.` : '')
-    + (s.nat ? ' 국적별 행은 표본이 비교적 큰 주요 방문 시·도에서만 보여줍니다.' : ' 이 시·도는 국적별 표본이 작아 국적별 비율은 생략했습니다.');
+    + ' 일행 수는 한 방에 묵은 인원이 아닙니다(4명 일행이 2인실 2개를 쓸 수 있음) — 객실 유형별 예약 비율은 공개 통계가 없습니다. 단체여행은 일행이 수십 명이라 개별여행 행을 함께 봐 주세요.'
+    + (s.missing.length ? ` '–'는 그해 이 시·도 표에 없는 유형(응답 없음)입니다.` : '')
+    + (ps && ps.n < 100 ? ` ⚠️ 이 시·도는 응답자가 ${ps.n}명뿐이라 비율이 크게 흔들릴 수 있습니다.` : '')
+    + (s.nat ? ' 국적별 행은 표본이 큰 주요 방문 시·도에서만 보여줍니다.' : ' 이 시·도는 국적별 표본이 작아 국적별 비율은 생략했습니다.');
   $('listing-ivs').hidden = false;
 }
 
@@ -342,7 +370,8 @@ async function analyze() {
   fetchPermits(geo).then((p) => { if (ctx.geo?.pnu === pnu) renderPermits(p, geo); }).catch(() => {});
   fetchStores(geo).then((s) => { if (ctx.geo?.pnu === pnu) renderStores(s); }).catch(() => {});
   loadLicensed(geo).then((r) => { if (ctx.geo?.pnu === pnu) renderLicensed(r); }).catch(() => {});
-  (ivsData !== undefined ? Promise.resolve(ivsData) : loadJson('data/ivs-lodging.json').then((j) => (ivsData = j)))
+  (ivsData !== undefined ? Promise.resolve(ivsData)
+    : Promise.all([loadJson('data/ivs-lodging.json'), loadJson('data/ivs-party.json')]).then(([lodging, party]) => (ivsData = { lodging, party })))
     .then((d) => { if (ctx.geo?.pnu === pnu) renderIvs(d, geo); });
   const [landuses, bldgRes] = await Promise.all([
     fetchLanduse(geo.pnu, key, jsonp),

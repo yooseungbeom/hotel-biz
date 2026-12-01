@@ -143,6 +143,16 @@ main { max-width: 860px; margin: 0 auto; padding: 16px 16px 72px; }
 #listing-stores { --sec: var(--cat-motel); }
 #listing-licensed { --sec: var(--cat-urban); }
 #listing-ivs { --sec: var(--cat-hostel); }
+.ivs-mk { padding: 3px 7px; border-radius: 10px; font-size: 11px; line-height: 1.25; text-align: center; white-space: pre;
+  border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); cursor: pointer; font-variant-numeric: tabular-nums; }
+.ivs-mk.q1 { background: var(--seq-1); color: #141d2b; }
+.ivs-mk.q2 { background: var(--seq-2); color: #141d2b; }
+.ivs-mk.q3 { background: var(--seq-3); color: #fff; }
+.ivs-mk.q4 { background: var(--seq-4); color: #fff; }
+.ivs-mk.small { opacity: 0.6; border-style: dashed; }
+.ivs-pop table { border-collapse: collapse; font-size: 12px; margin-top: 4px; }
+.ivs-pop td { padding: 1px 6px 1px 0; }
+.ivs-pop td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .lic-sw { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
 .lst-mix { margin: 10px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--text-1); }
 .lst-mix b { font-variant-numeric: tabular-nums; }

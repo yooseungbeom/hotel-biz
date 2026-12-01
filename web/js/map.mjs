@@ -6,11 +6,12 @@ import { CATS, catLabel } from './format.mjs';
 import { vworldKey, zoneTileUrl, zoneAt, ZONE_OPTIONS, zoneLayersFor, zoneLegendScope, zoneShowsUrbanSwatches } from './vworld.mjs';
 import { deepLinks } from './rates.mjs';
 import { loadMapLibre, baseStyle } from './maplibre-loader.mjs';
+import { IVS_METRICS, ivsMapFeatures } from './ivs.mjs';
 
 const DETAIL_ZOOM = 8.5; // 이 줌 이상 = 개별 점·클러스터, 미만 = 시군구 버블
 let map = null;
 let loaded = false;
-const state = { cats: new Set(CATS.map((c) => c.id).filter((c) => c !== 'other')), status: 'open', zone: false, zoneSel: 'all' };
+const state = { cats: new Set(CATS.map((c) => c.id).filter((c) => c !== 'other')), status: 'open', zone: false, zoneSel: 'all', ivs: '' };
 
 let allFeatures = []; // 로드된 시도들의 포인트 (누적)
 let placeIdx = []; // 업소명 검색 색인 (누적)
@@ -226,6 +227,69 @@ function updateLoadNote() {
   if (!done) el.textContent = `숙소 데이터 로딩 중… (${loadedSidos.size}/${totalSidos} 시도)`;
 }
 
+// ── 외국인 숙박 형태 (외래관광객조사, 시·도 단위) ────────────
+let ivsData = null; // {lodging, party}
+let ivsMarkers = [];
+const IVS_SHORT = ['호텔', '친지 집', '게스트하우스·호스텔', '민박·펜션', '모텔·여관', '기숙사·연수원', '콘도·리조트', '기타'];
+const PARTY_LABEL = ['혼자', '2명', '3명', '4명', '5명+'];
+const escH = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function ivsPopup(sido) {
+  const L = ivsData.lodging.bySido[sido];
+  const P = ivsData.party?.bySido?.[sido];
+  const years = Object.keys(L?.trend || {}).sort();
+  const pct = (v) => (v == null ? '–' : `${v}%`);
+  let h = `<div class="ivs-pop"><strong>${escH(sido)} — 방문 외국인 숙박 형태</strong>`;
+  if (L) {
+    h += `<table><tr><td></td>${years.map((y) => `<td class="num"><small>${y}</small></td>`).join('')}</tr>`
+      + IVS_SHORT.map((c, i) => `<tr><td>${c}</td>${years.map((y) => `<td class="num">${pct(L.trend[y]?.[i])}</td>`).join('')}</tr>`).join('') + '</table>';
+  }
+  if (P) {
+    h += `<div style="margin-top:6px">일행(본인 포함): ${P.party.map((v, i) => `${PARTY_LABEL[i]} ${v}%`).join(' · ')}</div>`
+      + `<div><small>응답자 ${P.n.toLocaleString('ko-KR')}명${P.n < 100 ? ' — 표본이 적어 수치가 크게 흔들릴 수 있어요' : ''}</small></div>`;
+  }
+  return h + '</div>';
+}
+
+async function setIvs(metricId) {
+  state.ivs = metricId;
+  for (const mk of ivsMarkers) mk.remove();
+  ivsMarkers = [];
+  const legend = document.getElementById('ivs-legend');
+  const vis = metricId ? 'none' : 'visible';
+  for (const id of ['sgg-bubbles', 'sgg-bubble-count']) if (map?.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis);
+  if (!metricId) { legend.hidden = true; return; }
+  if (!ivsData) {
+    const get = (p) => fetch(p).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const [lodging, party] = await Promise.all([get('data/ivs-lodging.json'), get('data/ivs-party.json')]);
+    ivsData = { lodging, party };
+  }
+  if (!map || state.ivs !== metricId) return;
+  const feats = ivsMapFeatures(ivsData.lodging, ivsData.party, metricId);
+  if (!feats.length) { legend.textContent = '외국인 숙박 형태 데이터를 불러오지 못했습니다.'; legend.hidden = false; return; }
+  const max = Math.max(...feats.map((f) => f.properties.v), 1);
+  for (const f of feats) {
+    const p = f.properties;
+    const q = Math.min(4, 1 + Math.floor((p.v / max) * 4 - 1e-9));
+    const el = document.createElement('div');
+    el.className = `ivs-mk q${Math.max(1, q)}${p.small ? ' small' : ''}`;
+    el.textContent = p.label;
+    el.title = p.small ? `${p.sido}: 응답자 ${p.n}명 — 표본 적음` : p.sido;
+    const mk = new maplibregl.Marker({ element: el })
+      .setLngLat(f.geometry.coordinates)
+      .setPopup(new maplibregl.Popup({ offset: 14, maxWidth: '320px' }).setHTML(ivsPopup(p.sido)))
+      .addTo(map);
+    ivsMarkers.push(mk);
+  }
+  const m = IVS_METRICS.find((x) => x.id === metricId);
+  const L = ivsData.lodging;
+  legend.innerHTML = `<span class="key"><b>${escH(m.label)}</b> 비율 · 진할수록 높음</span>`
+    + `<span class="key">점선 = 응답자 100명 미만(표본 적음)</span>`
+    + `<span class="key" style="margin-left:auto">출처: 외래관광객조사 ${m.col != null ? `${L.year}년(KOSIS)` : `${ivsData.party?.year}년 원자료 자체 집계`} · 시·도 평균(동네 단위 아님) · 시·도를 누르면 연도별 추이</span>`;
+  legend.hidden = false;
+  if (map.getZoom() > 8) map.easeTo({ center: [127.8, 36.2], zoom: 6.3 });
+}
+
 // ── 용도지역 오버레이 (브이월드 WMS) ────────────────────────
 const URBAN_SWATCHES =
   '<span class="key"><span class="swatch" style="background:#f6e27a"></span>주거</span>' +
@@ -378,6 +442,9 @@ export async function initMapView() {
   const zoneSel = document.getElementById('map-zone-sel');
   zoneSel.innerHTML = ZONE_OPTIONS.map((o) => `<option value="${o.id}">${o.label}</option>`).join('');
   zoneSel.addEventListener('change', () => { state.zoneSel = zoneSel.value; setZone(true); });
+  const ivsSel = document.getElementById('map-ivs');
+  ivsSel.innerHTML = '<option value="">끄기</option>' + IVS_METRICS.map((m) => `<option value="${m.id}">${m.label}</option>`).join('');
+  ivsSel.addEventListener('change', () => setIvs(ivsSel.value));
 
   const [index, core] = await Promise.all([loadMapIndex(), loadCore(), loadMapLibre()]).catch((e) => {
     container.innerHTML = `<div class="placeholder">지도 로드 실패: ${e.message}</div>`;
@@ -497,6 +564,7 @@ export async function initMapView() {
     });
     map.on('moveend', () => prioritize(visibleSidos()));
     if (state.zone) setZone(true); // 로드 전에 토글해 둔 경우 적용
+    if (state.ivs) setIvs(state.ivs);
     prioritize(visibleSidos()); // 전국 뷰 = 전부 보임 → n 순서 유지
     pump();
     updateLoadNote();
