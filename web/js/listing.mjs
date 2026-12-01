@@ -2,7 +2,7 @@
 import { vworldKey, zoneAt, jsonp } from './vworld.mjs';
 import {
   geocode, fetchBldg, toPermitBldg, fetchLanduse,
-  zonesFrom, nearestSchoolM, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText, onbidAddress, onbidBidLabel, fairPriceRange,
+  zonesFrom, nearestSchool, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText, onbidAddress, onbidBidLabel, fairPriceRange, fetchLandInfo,
   fetchSeptic,
 } from './listing-lib.mjs';
 import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts } from './permit.mjs';
@@ -106,6 +106,7 @@ function judgeAndRender(bldg, unitArea, unitUse = null) {
   ctx.lastJudge = { bldg, unitArea, unitUse };
   lastVerdicts = judgePermits({
     zones: ctx.zones, landuses: ctx.landuses, schoolDistM: ctx.schoolDistM,
+    nearSchool: ctx.nearSchool, kinderIncluded: !!schools?.some((s) => s.kind === 'kinder'),
     bldg, unitArea, unitUse, isEupMyeon: ctx.eupMyeon, septic: ctx.septic,
   });
   renderVerdicts(filterVerdicts(lastVerdicts, $('listing-biz').value));
@@ -126,6 +127,35 @@ function renderBldg(rec) {
   $('bldg-info').innerHTML = kpis.map(([l, v, cls]) =>
     `<div class="kpi"><div class="l">${l}</div><div class="v ${cls || ''}" title="${esc(v)}">${esc(v)}</div></div>`).join('');
   $('listing-bldg').hidden = false;
+}
+
+// ── 토지 · 개별공시지가 (사실 데이터: 국토부 공시) ────────────
+const signPct = (p) => `${p > 0 ? '+' : ''}${p.toFixed(1)}%`;
+function renderLand(s) {
+  if (!s) { $('listing-land').hidden = true; return; }
+  const won = (n) => `${Math.round(n).toLocaleString('ko-KR')}원`;
+  const kpis = [
+    [`공시지가 (${s.year}.${String(s.month).padStart(2, '0')}.01 기준)`, `${won(s.price)}/㎡`],
+    ['토지 면적', s.area && `${s.area.toLocaleString('ko-KR')}㎡ (${(s.area / 3.3058).toFixed(0)}평)`],
+    ['공시지가 총액', s.total && fmtEokManwon(s.total)],
+    [s.yoy ? `전년(${s.yoy.year}) 대비` : null, s.yoy && signPct(s.yoy.pct), s.yoy && (s.yoy.pct >= 0 ? 'pos' : 'neg')],
+    [s.longer ? `${s.longer.year}년 대비` : null, s.longer && signPct(s.longer.pct), s.longer && (s.longer.pct >= 0 ? 'pos' : 'neg')],
+    ['지목', s.jimok],
+    ['도로 접면', s.road, s.road === '맹지' ? 'neg' : ''],
+    ['이용 상황', s.use],
+    ['지형', s.terrain],
+  ].filter(([l, v]) => l && v);
+  $('land-kpis').innerHTML = kpis.map(([l, v, cls]) =>
+    `<div class="kpi"><div class="l">${esc(l)}</div><div class="v ${cls || ''}" title="${esc(v)}">${esc(v)}</div></div>`).join('');
+  const warn = $('land-warn');
+  warn.hidden = s.road !== '맹지';
+  warn.textContent = '⚠️ 맹지(도로에 접하지 않은 땅)로 조사돼 있습니다 — 건축법 제44조상 대지는 도로에 2m 이상 접해야 건축할 수 있어 신축·증축·용도변경 허가가 제한될 수 있습니다. 진입로(통행권) 확보 여부를 확인하세요.';
+  $('land-source').innerHTML = `ℹ️ 출처: 국토교통부 개별공시지가·토지특성(브이월드 제공), ${s.year}년 ${s.month}월 1일 기준 공시값.`
+    + (s.total ? ' 공시지가 총액 = ㎡당 공시지가 × 토지 면적(토지특성 조사 면적).' : '')
+    + ' 공시지가는 세금·부담금 산정 기준이라 시세(실거래가)와 다릅니다 — 시세는 아래 실거래 카드를 보세요.'
+    + (s.history.length > 1 ? ` 공시 이력 ${s.history[0].year}~${s.year}년.` : '');
+  $('land-hint').textContent = s.area ? `· 이 필지 ${s.area.toLocaleString('ko-KR')}㎡` : '';
+  $('listing-land').hidden = false;
 }
 
 let septicSeq = 0;
@@ -158,7 +188,7 @@ async function analyze() {
   const addr = $('listing-addr').value.trim();
   if (!addr) return;
   status('조회 중…');
-  for (const id of ['listing-result', 'listing-bldg', 'listing-manual', 'listing-trades', 'listing-onbid-near', 'listing-loc']) $(id).hidden = true;
+  for (const id of ['listing-result', 'listing-bldg', 'listing-land', 'listing-manual', 'listing-trades', 'listing-onbid-near', 'listing-loc']) $(id).hidden = true;
   $('listing-addr-echo').textContent = ''; // 이전 검색 주소 잔상 제거
   $('listing-pick').hidden = true;
   $('expos-pick').hidden = true;
@@ -180,7 +210,9 @@ async function analyze() {
   $('listing-addr-echo').textContent = `· ${geo.road ? `${geo.road} → 지번 ` : ''}${geo.text}`;
   if (geo.renamedFrom) status(`ℹ️ 입력 주소(${geo.renamedFrom})는 행정구역 개편 전 표기라, 같은 지번의 현재 주소(${geo.text})로 조회했습니다.`);
 
-  // 병렬: 토지이용계획 / 건축물대장 / 학교
+  // 병렬: 토지이용계획 / 건축물대장 / 학교 / 토지특성·공시지가(판정과 무관 — 도착하는 대로 표시)
+  const pnu = geo.pnu;
+  fetchLandInfo(pnu, key, jsonp).then((s) => { if (ctx.geo?.pnu === pnu) renderLand(s); });
   const [landuses, bldgRes] = await Promise.all([
     fetchLanduse(geo.pnu, key, jsonp),
     fetchBldg(geo).catch(() => null),
@@ -192,7 +224,8 @@ async function analyze() {
     const z = await zoneAt(geo.lng, geo.lat, key).catch(() => null); // 폴백: 도형 조회
     if (z?.length) ctx.zones = z;
   }
-  ctx.schoolDistM = nearestSchoolM(geo.lat, geo.lng, schools);
+  ctx.nearSchool = nearestSchool(geo.lat, geo.lng, schools);
+  ctx.schoolDistM = ctx.nearSchool?.distM ?? null;
   status(geo.renamedFrom ? `ℹ️ 입력 주소(${geo.renamedFrom})는 행정구역 개편 전 표기라, 같은 지번의 현재 주소(${geo.text})로 조회했습니다.` : '');
 
   if (!bldgRes || !bldgRes.records.length) {

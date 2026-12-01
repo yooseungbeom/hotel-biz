@@ -228,6 +228,65 @@ export async function fetchLanduse(pnu, key, jsonpImpl) {
   }
 }
 
+// ── 토지 특성·개별공시지가 (브이월드 NED, JSONP) ──────────────
+const asArr = (x) => (Array.isArray(x) ? x : x ? [x] : []);
+const latestUpd = (rows) => rows.reduce((a, b) => (String(b.lastUpdtDt || '') >= String(a.lastUpdtDt || '') ? b : a));
+const pctChange = (now, before) => Math.round((now / before - 1) * 1000) / 10;
+
+/** 토지특성 레코드 + 공시지가 이력 → 화면용 요약. 정정 공시가 있으면 마지막 갱신분 사용 */
+export function summarizeLand(chars, prices) {
+  const byYear = new Map();
+  for (const p of asArr(prices)) {
+    const y = Number(p.stdrYear);
+    const v = Number(p.pblntfPclnd);
+    if (!y || !v) continue;
+    const cur = byYear.get(y);
+    if (!cur || String(p.lastUpdtDt || '') >= String(cur.lastUpdtDt || '')) byYear.set(y, p);
+  }
+  const history = [...byYear.entries()].sort((a, b) => a[0] - b[0])
+    .map(([year, p]) => ({ year, month: Number(p.stdrMt) || 1, price: Number(p.pblntfPclnd) }));
+  const c = asArr(chars).length ? latestUpd(asArr(chars)) : null;
+  const last = history.at(-1) || (c && Number(c.pblntfPclnd) ? { year: Number(c.stdrYear), month: Number(c.stdrMt) || 1, price: Number(c.pblntfPclnd) } : null);
+  if (!last) return null;
+  const area = c && Number(c.lndpclAr) ? Number(c.lndpclAr) : null;
+  const find = (y) => history.find((h) => h.year === y);
+  const prev = find(last.year - 1);
+  const old = find(last.year - 5) || history.find((h) => h.year >= last.year - 5 && h.year < last.year - 1);
+  return {
+    year: last.year,
+    month: last.month,
+    price: last.price,
+    area,
+    total: area ? last.price * area : null,
+    jimok: c?.lndcgrCodeNm || null,
+    road: c?.roadSideCodeNm || null,
+    use: c?.ladUseSittnNm || null,
+    terrain: [c?.tpgrphHgCodeNm, c?.tpgrphFrmCodeNm].filter(Boolean).join(' · ') || null,
+    yoy: prev ? { year: prev.year, pct: pctChange(last.price, prev.price) } : null,
+    longer: old ? { year: old.year, pct: pctChange(last.price, old.price) } : null,
+    history,
+  };
+}
+
+/** 필지(PNU) → 토지 특성(올해 없으면 작년) + 공시지가 이력. 실패 시 null */
+export async function fetchLandInfo(pnu, key, jsonpImpl, now = new Date()) {
+  const dom = typeof location !== 'undefined' ? location.hostname : '';
+  const base = (op) => `https://api.vworld.kr/ned/data/${op}?key=${key}&pnu=${encodeURIComponent(pnu)}&format=json&pageNo=1&domain=${dom}`;
+  try {
+    const y = now.getFullYear();
+    let chars = [];
+    for (const yr of [y, y - 1]) {
+      const j = await jsonpImpl(`${base('getLandCharacteristics')}&stdrYear=${yr}&numOfRows=10`);
+      chars = asArr(j?.landCharacteristicss?.field);
+      if (chars.length) break;
+    }
+    const pj = await jsonpImpl(`${base('getIndvdLandPriceAttr')}&numOfRows=100`);
+    return summarizeLand(chars, asArr(pj?.indvdLandPrices?.field));
+  } catch {
+    return null;
+  }
+}
+
 // ── 용도지역·학교·실거래 ────────────────────────────────────
 const ZONE_RE = /(전용|일반|준)(주거|상업|공업)지역|중심상업지역|유통상업지역|근린상업지역|녹지지역|(계획|보전|생산)관리지역|농림지역|자연환경보전지역/;
 
@@ -246,14 +305,20 @@ function haversineM(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
-export function nearestSchoolM(lat, lng, schools) {
+/** 가장 가까운 학교·유치원 { distM, name, kind } — 데이터 없으면 null */
+export function nearestSchool(lat, lng, schools) {
   if (!schools?.length) return null;
   let best = Infinity;
+  let hit = null;
   for (const s of schools) {
     const d = haversineM(lat, lng, s.lat, s.lng);
-    if (d < best) best = d;
+    if (d < best) { best = d; hit = s; }
   }
-  return Math.round(best);
+  return { distM: Math.round(best), name: hit?.name || '', kind: hit?.kind || '' };
+}
+
+export function nearestSchoolM(lat, lng, schools) {
+  return nearestSchool(lat, lng, schools)?.distM ?? null;
 }
 
 /** 같은 시군구(코드 5자리) 숙박 실거래 */

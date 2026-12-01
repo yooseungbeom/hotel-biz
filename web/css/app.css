@@ -135,6 +135,7 @@ main { max-width: 860px; margin: 0 auto; padding: 16px 16px 72px; }
 #view-listing > .card { border-top: 4px solid var(--sec, var(--border)); }
 #listing-result { --sec: var(--accent); }
 #listing-bldg { --sec: var(--cat-hostel); }
+#listing-land { --sec: var(--seq-4); }
 #listing-manual { --sec: var(--cat-other); }
 #listing-trades { --sec: var(--cat-hotel); }
 #listing-onbid-near { --sec: var(--cat-stay); }
@@ -541,6 +542,7 @@ table.sens td { border-radius: 4px; }
 .lst-septic { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.55; background: var(--grid); color: var(--text-1); }
 .lst-septic.has { background: color-mix(in srgb, var(--status-good) 10%, var(--surface-1)); }
 .lst-septic[hidden] { display: none; }
+.lst-septic.warn { background: color-mix(in srgb, var(--status-warn) 16%, var(--surface-1)); }
 
 /* ── 근거 표시: 예상·추정·환산 값이 어떤 실데이터에서 나왔는지 ── */
 .basis-note { margin: 8px 0 0; padding: 8px 10px; border-left: 3px solid var(--axis); background: color-mix(in srgb, var(--grid) 55%, var(--surface-1)); border-radius: 0 8px 8px 0; font-size: 11.5px; line-height: 1.6; color: var(--text-2); }

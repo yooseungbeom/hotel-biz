@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   geocode, fetchBldg, pickBldgRecord, toPermitBldg, nearestSchoolM,
-  tradesNear, isEupMyeon, zonesFrom, fetchLanduse, eupMyeonFromText, normalizeUnit, fetchExpos, onbidNear, onbidAddress, onbidBidLabel, fairPriceRange, fetchSeptic, sidoKey,
+  tradesNear, isEupMyeon, zonesFrom, fetchLanduse, eupMyeonFromText, normalizeUnit, fetchExpos, onbidNear, onbidAddress, onbidBidLabel, fairPriceRange, summarizeLand, fetchLandInfo, fetchSeptic, sidoKey,
 } from '../web/js/listing-lib.mjs';
 
 const geoResp = (over = {}) => ({
@@ -376,4 +376,76 @@ test('onbidBidLabel: 입찰 기간이 지난 물건은 마지막 입찰(종료)�
   assert.equal(onbidBidLabel({ bidBegin: '2025-11-28 10:00', bidEnd: '2025-11-28 17:00' }, now), '마지막 입찰 2025-11-28 10:00 ~ 2025-11-28 17:00 (종료)');
   assert.equal(onbidBidLabel({ bidBegin: '2026-12-03 10:00', bidEnd: '2026-12-05 17:00' }, now), '입찰 2026-12-03 10:00 ~ 2026-12-05 17:00');
   assert.equal(onbidBidLabel({}, now), '입찰 ? ~ ?');
+});
+
+// ── 토지 특성·개별공시지가 (브이월드 ned getLandCharacteristics / getIndvdLandPriceAttr) ──
+const LC = [
+  { stdrYear: '2026', stdrMt: '01', lastUpdtDt: '2026-05-12', lndpclAr: '731', lndcgrCodeNm: '대', roadSideCodeNm: '소로한면',
+    ladUseSittnNm: '상업용', tpgrphHgCodeNm: '평지', tpgrphFrmCodeNm: '가로장방', prposArea1Nm: '일반상업지역', pblntfPclnd: '1144000' },
+  { stdrYear: '2026', stdrMt: '01', lastUpdtDt: '2026-11-13', lndpclAr: '731', lndcgrCodeNm: '대', roadSideCodeNm: '소로한면',
+    ladUseSittnNm: '상업용', tpgrphHgCodeNm: '평지', tpgrphFrmCodeNm: '가로장방', prposArea1Nm: '일반상업지역', pblntfPclnd: '1144000' },
+];
+const PRICES = [
+  { stdrYear: '2021', stdrMt: '01', pblntfPclnd: '1000000', lastUpdtDt: '2021-05-01' },
+  { stdrYear: '2025', stdrMt: '01', pblntfPclnd: '1137000', lastUpdtDt: '2025-06-18' },
+  { stdrYear: '2025', stdrMt: '01', pblntfPclnd: '1137000', lastUpdtDt: '2026-02-05' },
+  { stdrYear: '2026', stdrMt: '01', pblntfPclnd: '1144000', lastUpdtDt: '2026-05-21' },
+];
+
+test('summarizeLand: 최신 공시지가·면적·총액·변동률·토지 특성', () => {
+  const s = summarizeLand(LC, PRICES);
+  assert.equal(s.year, 2026);
+  assert.equal(s.price, 1144000);
+  assert.equal(s.area, 731);
+  assert.equal(s.total, 1144000 * 731);
+  assert.equal(s.jimok, '대');
+  assert.equal(s.road, '소로한면');
+  assert.equal(s.use, '상업용');
+  assert.equal(s.terrain, '평지 · 가로장방');
+  assert.equal(s.yoy.pct, 0.6); // (1144000/1137000-1)*100 = 0.62 → 소수 1자리
+  assert.deepEqual(s.longer, { year: 2021, pct: 14.4 });
+  assert.deepEqual(s.history.map((h) => h.year), [2021, 2025, 2026]);
+});
+
+test('summarizeLand: 공시지가 이력만 있어도(토지특성 없음) 가격은 표시, 면적·총액은 null', () => {
+  const s = summarizeLand([], PRICES);
+  assert.equal(s.price, 1144000);
+  assert.equal(s.area, null);
+  assert.equal(s.total, null);
+});
+
+test('summarizeLand: 둘 다 없으면 null', () => {
+  assert.equal(summarizeLand([], []), null);
+  assert.equal(summarizeLand(null, null), null);
+});
+
+test('fetchLandInfo: 토지특성은 올해→작년 순으로, 이력은 한 번에 조회', async () => {
+  const urls = [];
+  const s = await fetchLandInfo('4413110500100920011', 'KEY', async (url) => {
+    urls.push(url);
+    if (url.includes('getLandCharacteristics')) {
+      return url.includes('stdrYear=2026') ? { landCharacteristicss: { totalCount: '0' } } : { landCharacteristicss: { field: LC } };
+    }
+    return { indvdLandPrices: { field: PRICES } };
+  }, new Date('2026-03-01'));
+  assert.ok(urls.some((u) => u.includes('getLandCharacteristics') && u.includes('stdrYear=2025')));
+  assert.ok(urls.some((u) => u.includes('getIndvdLandPriceAttr') && u.includes('numOfRows=100')));
+  assert.equal(s.area, 731);
+  assert.equal(s.price, 1144000);
+});
+
+test('fetchLandInfo: JSONP 실패면 null', async () => {
+  assert.equal(await fetchLandInfo('x', 'KEY', async () => { throw new Error('timeout'); }), null);
+});
+
+import { nearestSchool } from '../web/js/listing-lib.mjs';
+test('nearestSchool: 가장 가까운 시설의 거리·이름·종류(유치원 포함)', () => {
+  const r = nearestSchool(36.82, 127.152, [
+    { name: 'B중', kind: 'mid', lat: 36.9, lng: 127.3 },
+    { name: '해님유치원', kind: 'kinder', lat: 36.819, lng: 127.152 },
+  ]);
+  assert.equal(r.name, '해님유치원');
+  assert.equal(r.kind, 'kinder');
+  assert.ok(r.distM > 100 && r.distM < 130);
+  assert.equal(nearestSchool(1, 1, []), null);
 });

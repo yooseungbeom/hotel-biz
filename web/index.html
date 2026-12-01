@@ -260,7 +260,7 @@
         <div id="listing-pick" class="lst-pick" hidden></div>
         <div id="permit-rows" class="signal-rows"></div>
         <p class="lst-disclaimer">⚠️ 참고용 추정입니다. 최종 확인은 관할 지자체 인허가 부서·교육청에 하세요.
-          학교 거리는 직선거리 근사이며 유치원은 반영되지 않습니다.</p>
+          학교·유치원 거리는 대표 좌표 기준 직선거리 근사입니다(부지 경계 기준인 공식 보호구역과 다를 수 있음).</p>
       </div>
 
       <div class="card" id="listing-bldg" hidden>
@@ -268,6 +268,13 @@
         <div id="bldg-info" class="kpis"></div>
         <p class="lst-septic" id="septic-info" hidden></p>
         <div id="expos-pick" hidden></div>
+      </div>
+
+      <div class="card" id="listing-land" hidden>
+        <h2>🏷️ 토지 · 개별공시지가 <span class="hint" id="land-hint"></span></h2>
+        <div id="land-kpis" class="kpis"></div>
+        <p class="lst-septic warn" id="land-warn" hidden></p>
+        <p class="basis-note" id="land-source"></p>
       </div>
 
       <div class="card" id="listing-manual" hidden>

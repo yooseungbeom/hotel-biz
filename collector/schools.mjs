@@ -1,5 +1,5 @@
 // 전국 초·중·고 좌표 수집 → data/schools/schools.json(커밋) + web/data/schools.json 미러
-// 교육환경보호구역 반경 근사용. 유치원은 API 미제공 — 공식 토지이용계획 표기에 의존(UI 고지).
+// 교육환경보호구역 반경 근사용. 유치원은 collector/kindergartens.mjs(유치원알리미)가 배포본에 합친다.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';

@@ -314,3 +314,16 @@ test('permit: 위반건축물 → 전 업종 사유에 경고, ok는 cond로 강
   for (const x of v) assert.ok(x.reasons.some((r) => r.includes('위반')));
   assert.equal(by(v, 'hostel').verdict, 'cond');
 });
+
+test('permit: 유치원 반영 데이터면 가장 가까운 시설 이름·종류를 근거에 표시', () => {
+  const v = by(judgePermits({ ...base, schoolDistM: 120, nearSchool: { name: '해님유치원', kind: 'kinder' }, kinderIncluded: true }), 'hostel');
+  const t = v.blockers.map((b) => b.text).join(' ');
+  assert.ok(t.includes('해님유치원'), t);
+  assert.ok(t.includes('유치원알리미'), t);
+});
+
+test('permit: 유치원 반영 데이터에서 300m 밖이면 "유치원 미반영" 문구 없음', () => {
+  const v = by(judgePermits({ ...base, schoolDistM: 800, nearSchool: { name: 'A초', kind: 'elem' }, kinderIncluded: true }), 'hostel');
+  assert.ok(v.reasons.some((r) => r.includes('초중고·유치원 300m 밖')));
+  assert.ok(!v.reasons.some((r) => r.includes('유치원 미반영')));
+});
