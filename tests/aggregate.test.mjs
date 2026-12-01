@@ -30,3 +30,13 @@ test('aggregate: 영업 중 업소의 업종별 객실 수 구간 분포(roomsHi
   assert.deepEqual(a.roomsHist.hotel, { r51: 1 });
   assert.deepEqual(nat.roomsHist.motel, { r10: 1, r30: 2 });
 });
+
+test('5년 생존율 코호트: 폐업 상태인데 폐업일이 없으면 생존으로 세지 않고 코호트에서 제외', () => {
+  const recs = [
+    { cat: 'urban', status: 'open', open: '2015-01-01', close: null, sido: '서울', sgg: '마포구' },        // 생존
+    { cat: 'urban', status: 'closed', open: '2015-01-01', close: '2017-01-01', sido: '서울', sgg: '마포구' }, // 5년 안 폐업
+    { cat: 'urban', status: 'closed', open: '2015-01-01', close: null, sido: '서울', sgg: '마포구' },       // 폐업일 모름 → 제외
+  ];
+  const { nat } = aggregate(recs);
+  assert.deepEqual(nat.surv.urban, { n: 2, alive: 1 });
+});

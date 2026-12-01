@@ -53,7 +53,8 @@ export function aggregate(records) {
       if (closeYear && closeYear >= YEAR_MIN && r.status === 'closed') bump(a.closesByYear[closeYear] ??= {}, r.cat);
       if (r.status === 'open' && r.dong) bump(a.dong[r.dong] ??= {}, r.cat);
       // 5년 생존율: 개업한 지 5년 이상 지난 코호트
-      if (r.open && r.open <= cutoff5s) {
+      // 폐업 상태인데 폐업일이 없으면 언제 문을 닫았는지 몰라 생존 판단 불가 → 코호트에서 제외
+      if (r.open && r.open <= cutoff5s && !(r.status === 'closed' && !r.close)) {
         const s = (a.surv[r.cat] ??= { n: 0, alive: 0 });
         s.n++;
         if (!r.close || yearsBetween(r.open, r.close) >= 5) s.alive++;
