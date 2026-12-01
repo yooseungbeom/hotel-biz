@@ -76,6 +76,7 @@ jobs:
           if [ -f data/schools/schools.json ]; then cp -f data/schools/schools.json web/data/schools.json; fi
           if [ -f data/ivs-lodging.json ]; then cp -f data/ivs-lodging.json web/data/ivs-lodging.json; fi
           if [ -f data/ivs-party.json ]; then cp -f data/ivs-party.json web/data/ivs-party.json; fi
+          if [ -f data/ivs-2026q.json ]; then cp -f data/ivs-2026q.json web/data/ivs-2026q.json; fi
       - name: 유치원 좌표 수집·합치기 (유치원알리미, 주 1회 갱신)
         continue-on-error: true
         env:

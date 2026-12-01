@@ -20,6 +20,18 @@ export const IVS_METRICS = [
   { id: 'pair', label: '2명 일행', party: 1 },
 ];
 
+/** 분기 잠정치 표 {name: {y2025:{q}, y2026:{q}}} → 같은 분기 비교 [{name, cells:[{q, a(2025), b(2026), d(%p)}]}] */
+export function quarterCompare(table) {
+  if (!table) return [];
+  return Object.entries(table).map(([name, v]) => ({
+    name,
+    cells: (v.y2026?.q || []).map((b, i) => {
+      const a = v.y2025?.q?.[i] ?? null;
+      return { q: i + 1, a, b, d: a == null || b == null ? null : Math.round((b - a) * 10) / 10 };
+    }),
+  }));
+}
+
 /** 지표 → 시·도 점 피처 [{geometry, properties:{sido, v, label, small, n}}] */
 export function ivsMapFeatures(lodging, party, metricId) {
   const m = IVS_METRICS.find((x) => x.id === metricId);

@@ -248,6 +248,8 @@ function ivsPopup(sido) {
     h += `<div style="margin-top:6px">일행(본인 포함): ${P.party.map((v, i) => `${PARTY_LABEL[i]} ${v}%`).join(' · ')}</div>`
       + `<div><small>응답자 ${P.n.toLocaleString('ko-KR')}명${P.n < 100 ? ' — 표본이 적어 수치가 크게 흔들릴 수 있어요' : ''}</small></div>`;
   }
+  const V = ivsData.q26?.visitQ3?.[sido];
+  if (V) h += `<div style="margin-top:6px">외국인 방문율(3분기): 2025년 ${V.y2025q3}% → <b>2026년 ${V.y2026q3}%</b> <small>(잠정치)</small></div>`;
   return h + '</div>';
 }
 
@@ -261,8 +263,8 @@ async function setIvs(metricId) {
   if (!metricId) { legend.hidden = true; return; }
   if (!ivsData) {
     const get = (p) => fetch(p).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const [lodging, party] = await Promise.all([get('data/ivs-lodging.json'), get('data/ivs-party.json')]);
-    ivsData = { lodging, party };
+    const [lodging, party, q26] = await Promise.all([get('data/ivs-lodging.json'), get('data/ivs-party.json'), get('data/ivs-2026q.json')]);
+    ivsData = { lodging, party, q26 };
   }
   if (!map || state.ivs !== metricId) return;
   const feats = ivsMapFeatures(ivsData.lodging, ivsData.party, metricId);

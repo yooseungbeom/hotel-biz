@@ -45,3 +45,14 @@ test('SIDO_CENTER: 17개 시도 좌표가 한국 범위 안', () => {
   assert.equal(Object.keys(SIDO_CENTER).length, 17);
   for (const [s, [lng, lat]] of Object.entries(SIDO_CENTER)) assert.ok(lng > 125 && lng < 130 && lat > 33 && lat < 39, s);
 });
+
+import { quarterCompare } from '../web/js/ivs.mjs';
+
+test('quarterCompare: 같은 분기끼리 2025 vs 2026, 차이(%p) 소수 1자리', () => {
+  const t = { 호텔: { y2025: { total: 79.2, q: [78.2, 78.2, 79.8, 80.1] }, y2026: { q: [80.5, 81.9, 81.8] } } };
+  const rows = quarterCompare(t);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].name, '호텔');
+  assert.deepEqual(rows[0].cells.map((c) => [c.q, c.a, c.b, c.d]), [[1, 78.2, 80.5, 2.3], [2, 78.2, 81.9, 3.7], [3, 79.8, 81.8, 2]]);
+  assert.deepEqual(quarterCompare(null), []);
+});
