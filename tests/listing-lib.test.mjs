@@ -532,3 +532,35 @@ test('licensedNear: 데이터 없으면 null', () => {
   assert.equal(licensedNear([], 37.5, 127), null);
   assert.equal(licensedNear([null], 37.5, 127), null);
 });
+
+// ── 외국인 관광객 숙박 형태 (외래관광객조사 시도별) ──
+import { ivsSidoKey, ivsFor } from '../web/js/listing-lib.mjs';
+
+test('ivsSidoKey: 시도 전체 명칭 → 조사 시도, 전남광주는 구(광주)/시군(전남)으로 구분', () => {
+  assert.equal(ivsSidoKey('서울특별시', '마포구'), '서울');
+  assert.equal(ivsSidoKey('강원특별자치도', '강릉시'), '강원');
+  assert.equal(ivsSidoKey('전남광주통합특별시', '광산구'), '광주');
+  assert.equal(ivsSidoKey('전남광주통합특별시', '순천시'), '전남');
+  assert.equal(ivsSidoKey('광주광역시', '서구'), '광주');
+  assert.equal(ivsSidoKey('전라남도', '여수시'), '전남');
+  assert.equal(ivsSidoKey('전북특별자치도', '전주시 완산구'), '전북');
+  assert.equal(ivsSidoKey('', ''), null);
+});
+
+const IVS = { year: 2025, cols: ['호텔', '기타'], bySido: {
+  서울: { all: [90, 10], missing: [], nat: { 중국: [80, 20] }, trip: { 개별여행: [85, 15] } },
+  대전: { all: [100, null], missing: ['기타'], nat: { 일본: [0, 100] }, trip: {} },
+} };
+
+test('ivsFor: 주요 방문 시도만 국적별 노출(표본 작은 시도는 숨김)', () => {
+  const s = ivsFor(IVS, '서울특별시', '마포구');
+  assert.equal(s.sido, '서울');
+  assert.deepEqual(s.all, [90, 10]);
+  assert.ok(s.nat.중국);
+  const d = ivsFor(IVS, '대전광역시', '유성구');
+  assert.equal(d.sido, '대전');
+  assert.equal(d.nat, null);
+  assert.deepEqual(d.missing, ['기타']);
+  assert.equal(ivsFor(IVS, '제주특별자치도', '제주시'), null); // 데이터 없는 시도
+  assert.equal(ivsFor(null, '서울특별시', '마포구'), null);
+});

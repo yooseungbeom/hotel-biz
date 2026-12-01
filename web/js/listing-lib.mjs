@@ -399,6 +399,29 @@ export function licensedNear(sets, lat, lng, { radii = [500, 1000], now = new Da
   return { radii, open, total, opened12, closed12, urbanSites500: urbanPts.size, noCoordSgg, since };
 }
 
+// ── 외국인 관광객 숙박 형태 (외래관광객조사 시도별 — 설문 비율) ──
+const IVS_SIDO = {
+  서울특별시: '서울', 부산광역시: '부산', 대구광역시: '대구', 인천광역시: '인천', 광주광역시: '광주',
+  대전광역시: '대전', 울산광역시: '울산', 세종특별자치시: '세종', 경기도: '경기', 강원특별자치도: '강원', 강원도: '강원',
+  충청북도: '충북', 충청남도: '충남', 전북특별자치도: '전북', 전라북도: '전북', 전라남도: '전남',
+  경상북도: '경북', 경상남도: '경남', 제주특별자치도: '제주',
+};
+/** 지오코딩 시도 명칭 → 조사 시도 키. 전남광주 통합 후에는 자치구(…구)=옛 광주, 시·군=옛 전남 */
+export function ivsSidoKey(sidoFull, sgg) {
+  const s = String(sidoFull || '').trim();
+  if (!s) return null;
+  if (/전남광주/.test(s)) return /구$/.test(String(sgg || '').trim()) ? '광주' : '전남';
+  return IVS_SIDO[s] ?? null;
+}
+// 국적별 행은 외래관광객이 많이 찾는 시도만 — 그 밖의 시도는 국적별 표본이 작아 0%·100%처럼 흔들림
+export const IVS_NAT_SIDOS = ['서울', '부산', '제주', '경기', '인천'];
+export function ivsFor(data, sidoFull, sgg) {
+  const key = ivsSidoKey(sidoFull, sgg);
+  const s = key && data?.bySido?.[key];
+  if (!s) return null;
+  return { sido: key, all: s.all, missing: s.missing || [], trip: s.trip || {}, nat: IVS_NAT_SIDOS.includes(key) ? s.nat : null };
+}
+
 /** 가장 가까운 학교·유치원 { distM, name, kind } — 데이터 없으면 null */
 export function nearestSchool(lat, lng, schools) {
   if (!schools?.length) return null;
