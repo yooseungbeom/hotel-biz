@@ -7,7 +7,7 @@ import {
   fetchSeptic,
 } from './listing-lib.mjs';
 import { loadMapIndex, loadMapSido, loadIvs } from './data.mjs';
-import { quarterCompare, ivsBrief, ivsBriefHtml } from './ivs.mjs';
+import { quarterCompare, ivsBrief, ivsBriefHtml, ivsAboutHtml, IVS_SCOPE } from './ivs.mjs';
 import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts } from './permit.mjs';
 import { fmtEokManwon } from './format.mjs';
 import { openLocation } from './locmap.mjs';
@@ -312,7 +312,8 @@ function renderIvs(data, geo) {
   // 맨 위 요약 배지 — 아래 카드까지 내리지 않아도 보이게
   const badge = $('listing-ivs-badge');
   const bf = ivsBrief(data, s.sido);
-  badge.innerHTML = bf ? `${ivsBriefHtml(bf)} <small>· 시·도 평균 — 아래 '외국인 관광객이 묵은 숙박시설' 카드</small>` : '';
+  badge.innerHTML = bf ? `${ivsBriefHtml(bf)} <small>· ${IVS_SCOPE} · ${bf.year}년 1~12월 조사 — 아래 '외국인 관광객이 묵은 숙박시설' 카드</small>` : '';
+  $('ivs-about').innerHTML = ivsAboutHtml(data);
   badge.hidden = !bf;
 }
 

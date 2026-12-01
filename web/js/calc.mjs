@@ -3,7 +3,7 @@ import { currentSeasonIndex } from './analysis.mjs';
 import { fmtPct, fmtEokManwon, fmtWon } from './format.mjs';
 import { readRates, deleteRate, mergeRates, summarizeRates, refFor, saveRef, readRefs, encodeShare, authorsOf } from './rates.mjs';
 import { loadIvs } from './data.mjs';
-import { shortSidoKey, roomMixFromParty } from './ivs.mjs';
+import { shortSidoKey, roomMixFromParty, IVS_SCOPE } from './ivs.mjs';
 
 // ── 객실 구성 참고 (외래관광객조사 일행 규모 — 계산에는 넣지 않음) ──
 let ivs = null;
@@ -34,7 +34,7 @@ function renderRoomMix() {
   $('roommix-table').innerHTML = `<thead><tr><th>일행 (본인 포함)</th>${PARTY_LBL.map((l) => `<th class="num">${l}</th>`).join('')}</tr></thead><tbody>`
     + `<tr><td>비율</td>${party.map((v) => `<td class="num">${v}%</td>`).join('')}</tr>`
     + `<tr style="font-weight:600"><td>객실 ${rooms}실 단순 환산</td>${mix.map((v, i) => `<td class="num" title="${ROOM_LBL[i]}">${v}실</td>`).join('')}</tr></tbody>`;
-  $('roommix-note').innerHTML = `출처: 「외래관광객조사」 ${P.year}년 원자료를 조사 가중치로 직접 집계(응답자 ${(node.nIndep || node.n).toLocaleString('ko-KR')}명${node.nIndep ? ', 개별여행·에어텔 기준' : ''}). `
+  $('roommix-note').innerHTML = `📍 ${IVS_SCOPE} · ${P.year}년 1~12월 출국 외국인 대상 조사. 출처: 「외래관광객조사」 ${P.year}년 원자료를 조사 가중치로 직접 집계(응답자 ${(node.nIndep || node.n).toLocaleString('ko-KR')}명${node.nIndep ? ', 개별여행·에어텔 기준' : ''}). `
     + '<b>단순 환산</b>은 일행 1팀이 방 1개를 쓴다고 가정해 객실 수를 비율대로 나눈 <b>참고치</b>예요 — 4명 일행이 2인실 2개를 쓰기도 하고, 내국인 손님은 빠져 있어 그대로 정답은 아닙니다. 수익 계산에는 넣지 않아요.'
     + (node.n < 100 ? ` ⚠️ 응답자가 ${node.n}명이라 비율이 크게 흔들릴 수 있어요.` : '');
 }

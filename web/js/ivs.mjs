@@ -44,6 +44,29 @@ export function ivsBrief(data, sidoKey) {
   };
 }
 
+/** 짧은 범위 안내 — 배지·신호등·계산기·지도 범례용 */
+export const IVS_SCOPE = '시·도 단위까지만 공표되는 통계 — 시·군·구·동 값 아님';
+
+/** 조사 정보(펼침 안내용 HTML) — 보고서 '조사 개요' 기준 */
+export function ivsAboutHtml(data) {
+  const L = data?.lodging;
+  if (!L) return '';
+  const ys = L.years?.length ? L.years : [L.year];
+  const span = ys.length > 1 ? `${ys[0]}~${ys[ys.length - 1]}년` : `${ys[0]}년`;
+  const P = data.party;
+  const nq = data.q26?.quarters?.length;
+  const li = [
+    `<b>지역 단위</b>: 17개 <b>시·도</b>까지만 공표돼요 — 시·군·구·동·매물 주변 값은 없어서, 같은 시·도 안의 모든 매물에 같은 수치가 나옵니다. (전남광주 통합 지역은 옛 광주·전남 표를 나눠 씀)`,
+    `<b>조사 대상</b>: 한국을 방문한 후 출국하는 외국 국적 여행객 (만 15세 미만, 91일 이상 체류자 제외) — 국내 거주 외국인·내국인은 포함되지 않아요.`,
+    `<b>조사 방법</b>: 매월 구조화된 설문지로 현장 대면 문답식 또는 자기기입식 조사 (문화체육관광부 주관, 한국문화관광연구원 수행).`,
+    `<b>시·도별 숙박시설 비율</b>: 연간 확정치 ${span} (KOSIS) — ${L.year}년 값은 ${L.year}년 1~12월 조사분.`,
+    P ? `<b>일행 규모</b>: ${P.year}년 1~12월 원자료(응답자 ${P.all?.n ? P.all.n.toLocaleString('ko-KR') : '–'}명)를 조사 가중치로 직접 집계 — 시·도별 응답자 수는 카드에 표시, 100명 미만은 표본 적음.` : '',
+    nq ? `<b>최신 동향</b>: 2026년 1~${nq * 3}월(1~${nq}분기) <b>잠정치</b>, 전국 단위만 — 2026년 확정치(시·도별)는 2027년 5월 말 공표 예정.` : '',
+    `<b>공표 시차</b>: 확정치는 이듬해 5월 말 보고서·8월 무렵 KOSIS 반영이라, 오늘 기준 자료가 아니에요.`,
+  ].filter(Boolean);
+  return `<details class="ivs-about"><summary class="toggle">📋 조사 정보 · 지역 단위와 조사 기간</summary><ul>${li.map((x) => `<li>${x}</li>`).join('')}</ul></details>`;
+}
+
 const pctTxt = (v) => (v == null ? '응답 없음' : `${v}%`);
 /** 요약 한 줄(HTML 조각, 숫자만 들어감) */
 export function ivsBriefHtml(b) {

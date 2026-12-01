@@ -6,7 +6,7 @@ import { CATS, catLabel } from './format.mjs';
 import { vworldKey, zoneTileUrl, zoneAt, ZONE_OPTIONS, zoneLayersFor, zoneLegendScope, zoneShowsUrbanSwatches } from './vworld.mjs';
 import { deepLinks } from './rates.mjs';
 import { loadMapLibre, baseStyle } from './maplibre-loader.mjs';
-import { IVS_METRICS, ivsMapFeatures } from './ivs.mjs';
+import { IVS_METRICS, ivsMapFeatures, IVS_SCOPE } from './ivs.mjs';
 
 const DETAIL_ZOOM = 8.5; // 이 줌 이상 = 개별 점·클러스터, 미만 = 시군구 버블
 let map = null;
@@ -250,6 +250,7 @@ function ivsPopup(sido) {
   }
   const V = ivsData.q26?.visitQ3?.[sido];
   if (V) h += `<div style="margin-top:6px">외국인 방문율(3분기): 2025년 ${V.y2025q3}% → <b>2026년 ${V.y2026q3}%</b> <small>(잠정치)</small></div>`;
+  h += `<div style="margin-top:6px"><small>📍 ${IVS_SCOPE} · 각 연도 1~12월 출국 외국인 대상 조사</small></div>`;
   return h + '</div>';
 }
 
@@ -285,7 +286,7 @@ async function setIvs(metricId) {
   const L = ivsData.lodging;
   legend.innerHTML = `<span class="key"><b>${escH(m.label)}</b> 비율 · 진할수록 높음</span>`
     + `<span class="key">점선 = 응답자 100명 미만(표본 적음)</span>`
-    + `<span class="key" style="margin-left:auto">출처: 외래관광객조사 ${m.col != null ? `${L.year}년(KOSIS)` : `${ivsData.party?.year}년 원자료 자체 집계`} · 시·도 평균(동네 단위 아님) · 시·도를 누르면 연도별 추이</span>`;
+    + `<span class="key" style="margin-left:auto">출처: 외래관광객조사 ${m.col != null ? `${L.year}년(KOSIS)` : `${ivsData.party?.year}년 원자료 자체 집계`} · ${m.col != null ? L.year : ivsData.party?.year}년 1~12월 출국 외국인 조사 · ${IVS_SCOPE} · 시·도를 누르면 연도별 추이</span>`;
   legend.hidden = false;
   if (map.getZoom() > 8) map.easeTo({ center: [127.8, 36.2], zoom: 6.3 });
 }

@@ -1,5 +1,5 @@
 import { loadCore, loadDong, loadVisitors, loadSaturation, loadInbound, loadIvs, getAgg, sumBy } from './data.mjs';
-import { shortSidoKey, ivsBrief, ivsBriefHtml, quarterCompare } from './ivs.mjs';
+import { shortSidoKey, ivsBrief, ivsBriefHtml, quarterCompare, ivsAboutHtml, IVS_SCOPE } from './ivs.mjs';
 import { groupedBars, hBars, lineChart } from './charts.mjs';
 import { fmtInt, fmtPct, ymKo, CATS, catLabel } from './format.mjs';
 import { judge } from './signals.mjs';
@@ -184,6 +184,7 @@ function renderIvsRegion() {
     + (nat ? `숙박시설은 ${Q ? '2026년 3분기 잠정치 보고서의 2025년 전국값(상위 5종)' : '—'}, ` : `숙박시설 비율은 KOSIS ${L.year}년 확정치(시·도별), `)
     + `일행 규모는 ${P?.year ?? ''}년 원자료를 조사 가중치로 직접 집계(같은 방법으로 공표치 재현 검증). 시·군구·동 단위 통계는 없어 <b>시·도 전체 평균</b>입니다. `
     + '공유숙박(에어비앤비)은 별도 항목이 없어 민박·펜션·게스트하우스·기타에 섞여 있고, 일행 수는 한 방 인원이 아닙니다.';
+  document.getElementById('ivs-r-about').innerHTML = ivsAboutHtml(ivsData);
 }
 
 function renderRooms(agg, cats) {
@@ -356,7 +357,7 @@ function renderSignals(agg, cats) {
 function signalIvsLine() {
   if (!ivsData?.lodging || state.sido === '전국') return '';
   const b = ivsBrief(ivsData, shortSidoKey(state.sido, state.sgg !== '전체' ? state.sgg : null));
-  return b ? `<p class="ivs-brief">${ivsBriefHtml(b)} <small>· 시·도 평균, 판정 미반영 — 아래 '외국인 관광객 숙박 형태' 카드 참고</small></p>` : '';
+  return b ? `<p class="ivs-brief">${ivsBriefHtml(b)} <small>· ${IVS_SCOPE} · ${b.year}년 1~12월 조사 · 판정 미반영 — 아래 '외국인 관광객 숙박 형태' 카드 참고</small></p>` : '';
 }
 
 const fmtPeople = (v) =>

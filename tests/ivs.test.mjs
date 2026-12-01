@@ -91,3 +91,12 @@ test('roomMixFromParty: 객실 수를 일행 비율로 단순 환산(최대 나�
   assert.deepEqual(roomMixFromParty(0, [50, 50, 0, 0, 0]), [0, 0, 0, 0, 0]);
   assert.equal(roomMixFromParty(10, null), null);
 });
+
+import { ivsAboutHtml, IVS_SCOPE } from '../web/js/ivs.mjs';
+
+test('ivsAboutHtml: 시·도 단위 한계 + 조사 대상·방법·기간·표본·공표 시기', () => {
+  const h = ivsAboutHtml({ lodging: { ...lodging, years: [2023, 2024, 2025] }, party: { year: 2025, all: { n: 16110 } }, q26: { quarters: [1, 2, 3] } });
+  for (const s of ['시·도', '시·군·구', '출국하는 외국 국적 여행객', '만 15세 미만', '91일 이상', '매월', '2025년 1~12월', '16,110명', '2023~2025년', '2026년 1~9월', '2027년 5월']) assert.ok(h.includes(s), s);
+  assert.ok(IVS_SCOPE.includes('시·도'));
+  assert.equal(ivsAboutHtml(null), '');
+});
