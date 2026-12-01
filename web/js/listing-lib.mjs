@@ -422,6 +422,17 @@ export function ivsFor(data, sidoFull, sgg) {
   return { sido: key, all: s.all, missing: s.missing || [], trip: s.trip || {}, nat: IVS_NAT_SIDOS.includes(key) ? s.nat : null };
 }
 
+/** 가까운 도시·광역철도역 k개 (직선거리, maxM 이내) — [{name, lines, distM}] */
+export function nearestStations(lat, lng, stations, { k = 3, maxM = 3000 } = {}) {
+  if (!stations?.rows?.length) return [];
+  const f = Object.fromEntries(stations.fields.map((x, i) => [x, i]));
+  return stations.rows
+    .map((r) => ({ name: r[f.name], lines: r[f.lines], distM: Math.round(haversineM(lat, lng, r[f.lat], r[f.lng])) }))
+    .filter((x) => x.distM <= maxM)
+    .sort((a, b) => a.distM - b.distM)
+    .slice(0, k);
+}
+
 /** 가장 가까운 학교·유치원 { distM, name, kind } — 데이터 없으면 null */
 export function nearestSchool(lat, lng, schools) {
   if (!schools?.length) return null;

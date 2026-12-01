@@ -142,6 +142,7 @@ main { max-width: 860px; margin: 0 auto; padding: 16px 16px 72px; }
 #listing-permits { --sec: var(--status-serious); }
 #listing-stores { --sec: var(--cat-motel); }
 #listing-licensed { --sec: var(--cat-urban); }
+#listing-station { --sec: var(--seq-3); }
 #listing-ivs { --sec: var(--cat-hostel); }
 .ivs-mk { padding: 3px 7px; border-radius: 10px; font-size: 11px; line-height: 1.25; text-align: center; white-space: pre;
   border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); cursor: pointer; font-variant-numeric: tabular-nums; }

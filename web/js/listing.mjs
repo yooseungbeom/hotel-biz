@@ -3,7 +3,7 @@ import { vworldKey, zoneAt, jsonp } from './vworld.mjs';
 import {
   geocode, fetchBldg, toPermitBldg, fetchLanduse,
   zonesFrom, nearestSchool, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText, onbidAddress, onbidBidLabel, fairPriceRange, fetchLandInfo,
-  fetchPermits, permitPipeline, fetchStores, sidosNear, licensedNear, ivsFor,
+  fetchPermits, permitPipeline, fetchStores, sidosNear, licensedNear, ivsFor, nearestStations,
   fetchSeptic,
 } from './listing-lib.mjs';
 import { loadMapIndex, loadMapSido, loadIvs } from './data.mjs';
@@ -213,6 +213,23 @@ async function loadLicensed(geo) {
   const r = licensedNear(sets, geo.lat, geo.lng, { sgg: geo.sgg || null });
   return r && { ...r, generated: index.generated };
 }
+// ── 역 접근성 — 국가철도공단 도시·광역철도 역사 좌표, 직선거리 ──
+let stationsData;
+const WALK_M_PER_MIN = 67; // 시속 4km
+function renderStations(st, geo) {
+  if (!st?.rows) { $('listing-station').hidden = true; return; }
+  const near = nearestStations(geo.lat, geo.lng, st, { k: 3, maxM: 3000 });
+  const fmtD = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`);
+  $('station-kpis').innerHTML = near.length
+    ? near.map((s, i) => `<div class="kpi"><div class="l" title="${esc(s.lines.join(' · '))}">${i === 0 ? '가장 가까운 역' : `${i + 1}번째`} · ${esc(s.lines.slice(0, 2).join('·'))}${s.lines.length > 2 ? ` 외 ${s.lines.length - 2}` : ''}</div>`
+      + `<div class="v">${esc(s.name)} ${fmtD(s.distM)}</div><div class="l">도보 약 ${Math.max(1, Math.round(s.distM / WALK_M_PER_MIN))}분 (직선)</div></div>`).join('')
+    : '<div class="kpi"><div class="l">반경 3km</div><div class="v">도시·광역철도역 없음</div></div>';
+  $('station-hint').textContent = near.length ? `· 반경 3km 안 가까운 ${near.length}곳` : '· 반경 3km';
+  $('station-source').innerHTML = `ℹ️ 출처: 국가철도공단 「전국도시철도역사정보표준데이터」(${esc(st.asOf)} 파일, 레일포털) — 지하철·광역철도 역사 대표 좌표와 매물 좌표의 <b>직선거리</b>입니다. `
+    + `도보 시간은 직선거리를 시속 4km로 나눈 <b>참고치</b>라 실제 길(횡단보도·출구 위치)로는 더 걸려요. <b>KTX·일반철도 전용역은 이 데이터에 없어</b> 포함되지 않습니다.`;
+  $('listing-station').hidden = false;
+}
+
 function renderLicensed(r) {
   if (!r) { $('listing-licensed').hidden = true; return; }
   const n = (x) => (x || 0).toLocaleString('ko-KR');
@@ -382,7 +399,7 @@ async function analyze() {
   const addr = $('listing-addr').value.trim();
   if (!addr) return;
   status('조회 중…');
-  for (const id of ['listing-result', 'listing-bldg', 'listing-land', 'listing-manual', 'listing-trades', 'listing-permits', 'listing-licensed', 'listing-ivs', 'listing-stores', 'listing-onbid-near', 'listing-loc', 'listing-ivs-badge']) $(id).hidden = true;
+  for (const id of ['listing-result', 'listing-bldg', 'listing-land', 'listing-manual', 'listing-trades', 'listing-permits', 'listing-station', 'listing-licensed', 'listing-ivs', 'listing-stores', 'listing-onbid-near', 'listing-loc', 'listing-ivs-badge']) $(id).hidden = true;
   $('listing-addr-echo').textContent = ''; // 이전 검색 주소 잔상 제거
   $('listing-pick').hidden = true;
   $('expos-pick').hidden = true;
@@ -410,6 +427,8 @@ async function analyze() {
   fetchPermits(geo).then((p) => { if (ctx.geo?.pnu === pnu) renderPermits(p, geo); }).catch(() => {});
   fetchStores(geo).then((s) => { if (ctx.geo?.pnu === pnu) renderStores(s); }).catch(() => {});
   loadLicensed(geo).then((r) => { if (ctx.geo?.pnu === pnu) renderLicensed(r); }).catch(() => {});
+  (stationsData !== undefined ? Promise.resolve(stationsData) : loadJson('data/stations.json').then((j) => (stationsData = j)))
+    .then((st) => { if (ctx.geo?.pnu === pnu) renderStations(st, geo); });
   loadIvs()
     .then((d) => { if (ctx.geo?.pnu === pnu) renderIvs(d, geo); });
   const [landuses, bldgRes] = await Promise.all([

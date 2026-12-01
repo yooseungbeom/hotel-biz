@@ -1,5 +1,5 @@
 // 서비스워커: 앱 셸 캐시 + 데이터는 네트워크 우선(오프라인 폴백)
-const VERSION = 'v40';
+const VERSION = 'v41';
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
 const SHELL = [

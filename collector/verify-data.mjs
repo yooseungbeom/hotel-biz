@@ -56,6 +56,13 @@ if (existsSync(join(D, 'kor-lodging.json'))) {
   if (K.party) add(checkPercentRows('내국인 일행 분포 합계 100%', [K.party], 1));
 }
 
+if (existsSync(join(D, 'stations.json'))) {
+  const S = load('stations.json');
+  const f = Object.fromEntries(S.fields.map((x, i) => [x, i]));
+  const outKR = S.rows.filter((r) => !(r[f.lat] > 33 && r[f.lat] < 39 && r[f.lng] > 124 && r[f.lng] < 132)).length;
+  add({ name: '역 좌표: 900곳 이상·모두 국내 범위', ok: S.rows.length >= 900 && !outKR, detail: `${S.rows.length}곳, 범위 밖 ${outKR}` });
+}
+
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;

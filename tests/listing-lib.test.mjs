@@ -564,3 +564,15 @@ test('ivsFor: 주요 방문 시도만 국적별 노출(표본 작은 시도는 �
   assert.equal(ivsFor(IVS, '제주특별자치도', '제주시'), null); // 데이터 없는 시도
   assert.equal(ivsFor(null, '서울특별시', '마포구'), null);
 });
+
+// ── 역 접근성 ──
+import { nearestStations } from '../web/js/listing-lib.mjs';
+test('nearestStations: 직선거리 가까운 순 k개, 반경 밖은 제외', () => {
+  const st = { fields: ['name', 'lines', 'lat', 'lng'], rows: [['A', ['1호선'], 37.5, 127.0], ['B', ['2호선', '9호선'], 37.509, 127.0], ['C', ['3호선'], 37.6, 127.0]] };
+  const r = nearestStations(37.5, 127.0, st, { k: 3, maxM: 3000 });
+  assert.deepEqual(r.map((x) => x.name), ['A', 'B']);
+  assert.equal(r[0].distM, 0);
+  assert.ok(Math.abs(r[1].distM - 1001) < 5);
+  assert.deepEqual(r[1].lines, ['2호선', '9호선']);
+  assert.deepEqual(nearestStations(37.5, 127, null), []);
+});
