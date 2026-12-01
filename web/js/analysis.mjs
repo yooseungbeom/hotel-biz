@@ -33,6 +33,11 @@ export async function initAnalysis() {
   });
   loadInbound().then((d) => renderInbound(d));
   loadIvs().then((d) => { ivsData = d; render(); });
+  document.getElementById('go-visitors')?.addEventListener('click', () => {
+    const c = document.getElementById('card-visitors');
+    c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash');
+  });
   const updated = document.getElementById('data-updated');
   if (meta?.generated) updated.textContent = `${meta.generated.slice(0, 10)} 기준`;
 

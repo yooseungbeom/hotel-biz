@@ -89,8 +89,9 @@
         <div id="chart-dong" class="chart-wrap"></div>
       </div>
 
-      <div class="card">
+      <div class="card" id="card-visitors">
         <h2>👥 방문자 수요 <span class="hint" id="visitors-hint"></span></h2>
+        <p class="region-ok">✅ <b>선택한 지역의 값</b>이에요 — 지역별 외국인 방문자는 여기 <b>'외국인'</b> 선을 보세요. (아래 '방한 외래관광객' 카드는 전국 합계)</p>
         <div id="chart-visitors" class="chart-wrap"></div>
         <div class="tiles" id="visitor-tiles" style="margin-top:10px"></div>
         <p class="chart-note" id="visitors-asof" hidden></p>
@@ -116,7 +117,8 @@
 
       <div class="card" id="card-inbound" hidden>
         <h2>🌏 방한 외래관광객 <span class="hint">· 전국 월별 — 출입국관광통계 (지역 공통 참고)</span></h2>
-        <p class="nat-warn">⚠️ <b>전국 합계입니다 — 위에서 선택한 지역의 값이 아니에요.</b> 지역을 바꿔도 이 카드는 그대로입니다. 지역별 외국인은 <b>👥 방문자 수요</b>(외국인 선)와 <b>🌏 외국인 관광객 숙박 형태</b> 카드를 보세요.</p>
+        <p class="nat-warn">⚠️ <b>전국 합계입니다 — 위에서 선택한 지역의 값이 아니에요.</b> 지역을 바꿔도 이 카드는 그대로입니다.</p>
+        <button type="button" class="go-region" id="go-visitors">👉 <b>지역별 외국인 방문자는 👥 방문자 수요 카드 참고</b> <small>(선택한 지역의 '외국인' 선 · 누르면 이동)</small></button>
         <div class="tiles" id="inbound-tiles"></div>
         <div id="chart-inbound" class="chart-wrap" style="margin-top:10px"></div>
         <p class="chart-note" id="inbound-asof"></p>
