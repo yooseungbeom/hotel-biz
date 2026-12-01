@@ -1,7 +1,7 @@
 import { loadCore, loadDong, loadVisitors, loadSaturation, loadInbound, loadIvs, getAgg, sumBy } from './data.mjs';
 import { shortSidoKey, ivsBrief, ivsBriefHtml, quarterCompare, ivsAboutHtml, IVS_SCOPE } from './ivs.mjs';
 import { groupedBars, hBars, lineChart } from './charts.mjs';
-import { fmtInt, fmtPct, ymKo, CATS, catLabel } from './format.mjs';
+import { fmtInt, fmtPct, ymKo, CATS, catLabel, scopeNote, selectedLevel } from './format.mjs';
 import { judge } from './signals.mjs';
 import { openPlaceList } from './placelist.mjs';
 import { roomsDistribution, seasonIndex } from './insights.mjs';
@@ -152,6 +152,7 @@ function renderIvsRegion() {
   const nat = state.sido === '전국';
   if (!nat && (!key || !L.bySido[key])) { card.hidden = true; return; }
   card.hidden = false;
+  setFixed('ivs-r-fixed', nat ? null : scopeNote(selectedLevel(state), 'sido', key));
   const Q = ivsData.q26;
   const P = ivsData.party;
   // 전국: 잠정치 보고서의 2025 전국값(숙박 상위 5종) + 원자료 전국 일행 / 시도: KOSIS 시도값 + 원자료 시도 일행
@@ -216,6 +217,7 @@ function renderSeason() {
   const note = document.getElementById('season-note');
   const vf = visitorsData ? visitorsFor() : null;
   const idx = vf?.node ? seasonIndex({ months: visitorsData.months, ...vf.node }) : null;
+  setFixed('season-fixed', idx ? vf.fixed : null);
   if (!idx) {
     grid.innerHTML = '<div class="placeholder">방문자 자료가 부족해 계산할 수 없습니다</div>';
     hint.textContent = '';
@@ -268,17 +270,30 @@ function supplyMetrics(agg, cats) {
 /** 현재 선택 지역의 방문자 노드 (동 선택 시 시군구 자료로 대체) */
 function visitorsFor() {
   if (!visitorsData) return null;
-  if (state.sido === '전국') return { node: visitorsData.nat, scope: '전국' };
-  if (state.sgg === '전체') return { node: visitorsData.sido?.[state.sido], scope: state.sido };
+  if (state.sido === '전국') return { node: visitorsData.nat, scope: '전국', base: '전국', fixed: null };
+  if (state.sgg === '전체') return { node: visitorsData.sido?.[state.sido], scope: state.sido, base: state.sido, fixed: null };
   let node = visitorsData.sgg?.[`${state.sido}|${state.sgg}`];
   let scope = `${state.sido} ${state.sgg}`;
+  let fixed = null;
   if (!node && state.sgg.includes(' ')) {
     const city = state.sgg.split(' ')[0];
     node = visitorsData.sgg?.[`${state.sido}|${city}`];
     scope = `${state.sido} ${city} 전체`;
+    // 구 자료가 없어 상위 시 전체 — 같은 시의 다른 구를 골라도 동일
+    fixed = `⚠️ ${state.sgg} 자료가 없어 ${scope} 값이에요 — 같은 시의 다른 구·동·읍·면을 골라도 이 수치는 그대로예요.`;
   }
+  const base = scope;
+  if (node && !fixed) fixed = scopeNote(selectedLevel(state), 'sgg', scope);
   if (node && state.dong !== '전체') scope += ' (시군구 단위 자료)';
-  return node ? { node, scope } : null;
+  return node ? { node, scope, base, fixed } : null;
+}
+
+/** 고정 안내 표시/숨김 (null이면 숨김) */
+function setFixed(id, text) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text || '';
+  el.hidden = !text;
 }
 
 /** 현재 선택 지역의 포화도 (시군구 단위, 동 선택 시 소속 시군구) */
@@ -355,7 +370,14 @@ function renderSignals(agg, cats) {
       })
       .join('') +
     `</div>` +
+    signalFixedLine(vf) +
     signalIvsLine();
+}
+
+/** 신호등: 수요·외국인·포화도 지표가 선택 지역보다 넓은 단위일 때 안내 (폐업률·생존율·공급은 선택 지역 그대로) */
+function signalFixedLine(vf) {
+  const t = vf?.fixed || (selectedLevel(state) === 'dong' && saturationFor() ? scopeNote('dong', 'sgg', `${state.sido} ${state.sgg}`) : null);
+  return t ? `<p class="nat-warn" style="margin:10px 0 0">${t.replace('이 수치는', '방문자 증감·외지인·외국인 비중·포화도는')} <small>(폐업률·생존율·공급 추세는 선택한 지역 값)</small></p>` : '';
 }
 
 /** 신호등 아래 외국인 숙박 참고 줄 — 판정 점수에는 넣지 않음 */
@@ -411,6 +433,8 @@ function renderVisitors() {
     return;
   }
   const vf = visitorsFor();
+  setFixed('visitors-fixed', vf?.node ? vf.fixed : null);
+  document.getElementById('visitors-ok').hidden = !vf?.node || !!vf.fixed;
   if (!vf?.node) {
     hint.textContent = '';
     tiles.innerHTML = '';

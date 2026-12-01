@@ -314,6 +314,8 @@ function renderIvs(data, geo) {
   const bf = ivsBrief(data, s.sido);
   badge.innerHTML = bf ? `${ivsBriefHtml(bf)} <small>· ${IVS_SCOPE} · ${bf.year}년 1~12월 조사 — 아래 '외국인 관광객이 묵은 숙박시설' 카드</small>` : '';
   $('ivs-about').innerHTML = ivsAboutHtml(data);
+  $('ivs-fixed').textContent = `⚠️ ${s.sido} 전체 값이에요 — 같은 ${s.sido} 안이면 어느 매물·동네를 넣어도 이 수치는 그대로예요. (2026 동향 표는 전국 값)`;
+  $('ivs-fixed').hidden = false;
   badge.hidden = !bf;
 }
 

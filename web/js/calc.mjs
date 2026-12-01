@@ -27,6 +27,11 @@ function renderRoomMix() {
   sel.value = opts.some(([v]) => v === prev) ? prev : opts[0][0];
   const [kind, name] = sel.value.split(':');
   const node = kind === 'sido' ? P.bySido[name] : kind === 'lodge' ? P.byLodging[name] : P.all;
+  const fx = $('roommix-fixed');
+  fx.textContent = kind === 'sido'
+    ? `⚠️ ${name} 단위 값이에요 — 시·군·구·동·읍·면을 바꿔도 이 비율은 그대로예요.`
+    : '⚠️ 전국 단위 값이에요 — 지역을 바꿔도 이 비율은 그대로예요. (지역 분석에서 시·도를 고르면 그 시·도 기준을 고를 수 있어요)';
+  fx.hidden = false;
   // 단체여행은 일행이 수십 명이라 객실 구성 참고엔 개별여행·에어텔 분포를 우선 사용
   const party = node.partyIndep || node.party;
   const rooms = Math.max(1, Number($('c-rooms').value) || 0);

@@ -91,7 +91,8 @@
 
       <div class="card" id="card-visitors">
         <h2>👥 방문자 수요 <span class="hint" id="visitors-hint"></span></h2>
-        <p class="region-ok">✅ <b>선택한 지역의 값</b>이에요 — 지역별 외국인 방문자는 여기 <b>'외국인'</b> 선을 보세요. (아래 '방한 외래관광객' 카드는 전국 합계)</p>
+        <p class="region-ok" id="visitors-ok">✅ <b>선택한 지역의 값</b>이에요 — 지역별 외국인 방문자는 여기 <b>'외국인'</b> 선을 보세요. (아래 '방한 외래관광객' 카드는 전국 합계)</p>
+        <p class="nat-warn" id="visitors-fixed" hidden></p>
         <div id="chart-visitors" class="chart-wrap"></div>
         <div class="tiles" id="visitor-tiles" style="margin-top:10px"></div>
         <p class="chart-note" id="visitors-asof" hidden></p>
@@ -99,6 +100,7 @@
 
       <div class="card" id="card-ivs" hidden>
         <h2>🌏 외국인 관광객 숙박 형태 <span class="hint" id="ivs-r-hint"></span></h2>
+        <p class="nat-warn" id="ivs-r-fixed" hidden></p>
         <div class="tiles" id="ivs-r-tiles"></div>
         <div class="ivs-r-grid">
           <div><div class="klabel">이용한 숙박시설</div><div id="chart-ivs-lodge" class="chart-wrap"></div></div>
@@ -111,13 +113,14 @@
 
       <div class="card" id="card-season">
         <h2>🗓️ 성수기 달력 <span class="hint" id="season-hint"></span></h2>
+        <p class="nat-warn" id="season-fixed" hidden></p>
         <div class="season-grid" id="season-grid"></div>
         <p class="chart-note" id="season-note"></p>
       </div>
 
       <div class="card" id="card-inbound" hidden>
         <h2>🌏 방한 외래관광객 <span class="hint">· 전국 월별 — 출입국관광통계 (지역 공통 참고)</span></h2>
-        <p class="nat-warn">⚠️ <b>전국 합계입니다 — 위에서 선택한 지역의 값이 아니에요.</b> 지역을 바꿔도 이 카드는 그대로입니다.</p>
+        <p class="nat-warn">⚠️ <b>전국 합계입니다 — 위에서 선택한 지역의 값이 아니에요.</b> 지역을 바꿔도 이 수치는 그대로예요.</p>
         <button type="button" class="go-region" id="go-visitors">👉 <b>지역별 외국인 방문자는 👥 방문자 수요 카드 참고</b> <small>(선택한 지역의 '외국인' 선 · 누르면 이동)</small></button>
         <div class="tiles" id="inbound-tiles"></div>
         <div id="chart-inbound" class="chart-wrap" style="margin-top:10px"></div>
@@ -200,6 +203,7 @@
 
       <div class="card" id="card-roommix" hidden>
         <h2>👥 객실 구성 참고 <span class="hint">· 외국인 관광객 일행 규모</span></h2>
+        <p class="nat-warn" id="roommix-fixed" hidden></p>
         <div class="selects">
           <label class="sel"><span>기준</span><select id="roommix-base" aria-label="일행 규모 기준"></select></label>
         </div>
@@ -348,6 +352,7 @@
 
       <div class="card" id="listing-ivs" hidden>
         <h2>🌏 외국인 관광객이 묵은 숙박시설 <span class="hint" id="ivs-hint"></span></h2>
+        <p class="nat-warn" id="ivs-fixed" hidden></p>
         <div id="ivs-kpis" class="kpis"></div>
         <div class="lst-table-wrap"><table class="lst-table" id="ivs-table"></table></div>
         <p class="lst-mix" id="ivs-party-title" hidden></p>
