@@ -6,7 +6,7 @@ import { CATS, catLabel } from './format.mjs';
 import { vworldKey, zoneTileUrl, zoneAt, ZONE_OPTIONS, zoneLayersFor, zoneLegendScope, zoneShowsUrbanSwatches } from './vworld.mjs';
 import { deepLinks } from './rates.mjs';
 import { loadMapLibre, baseStyle } from './maplibre-loader.mjs';
-import { IVS_METRICS, ivsMapFeatures, IVS_SCOPE } from './ivs.mjs';
+import { IVS_METRICS, ivsMapFeatures, IVS_SCOPE, korBrief } from './ivs.mjs';
 
 const DETAIL_ZOOM = 8.5; // 이 줌 이상 = 개별 점·클러스터, 미만 = 시군구 버블
 let map = null;
@@ -244,7 +244,13 @@ function ivsPopup(sido) {
   }
   const V = ivsData.q26?.visitQ3?.[sido];
   if (V) h += `<div style="margin-top:6px">외국인 방문율(3분기): 2025년 ${V.y2025q3}% → <b>2026년 ${V.y2026q3}%</b> <small>(잠정치)</small></div>`;
-  h += `<div style="margin-top:6px"><small>📍 ${IVS_SCOPE} · 각 연도 1~12월 출국 외국인 대상 조사</small></div>`;
+  const kb = korBrief(ivsData.kor, sido);
+  if (kb) {
+    h += `<div style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--border)"><strong>🧳 내국인 숙박 (${kb.year})</strong> ${kb.totalMan.toLocaleString('ko-KR')}만 박`
+      + `${kb.yoy != null ? ` (전년 ${kb.yoy > 0 ? '+' : ''}${kb.yoy}%)` : ''}<br>유료 숙박 중: ${kb.top.slice(0, 4).map((x) => `${escH(x.type)} ${x.pct}%`).join(' · ')}`
+      + `<br><small>가족·친지집 ${kb.relativeShare}%는 제외 · 국민여행조사</small></div>`;
+  }
+  h += `<div style="margin-top:6px"><small>📍 ${IVS_SCOPE} · 각 연도 1~12월 조사</small></div>`;
   return h + '</div>';
 }
 
@@ -260,12 +266,14 @@ async function setIvs(metricId) {
     ivsData = await loadIvs();
   }
   if (!map || state.ivs !== metricId) return;
-  const feats = ivsMapFeatures(ivsData.lodging, ivsData.party, metricId);
-  if (!feats.length) { legend.textContent = '외국인 숙박 형태 데이터를 불러오지 못했습니다.'; legend.hidden = false; return; }
-  const max = Math.max(...feats.map((f) => f.properties.v), 1);
+  const feats = ivsMapFeatures(ivsData.lodging, ivsData.party, metricId, ivsData.kor);
+  if (!feats.length) { legend.textContent = '숙박 형태 데이터를 불러오지 못했습니다.'; legend.hidden = false; return; }
+  // 색 단계: 최솟값~최댓값을 4단계로 (증감처럼 음수가 있어도 동작)
+  const vs = feats.map((f) => f.properties.v);
+  const lo = Math.min(...vs), hi = Math.max(...vs);
   for (const f of feats) {
     const p = f.properties;
-    const q = Math.min(4, 1 + Math.floor((p.v / max) * 4 - 1e-9));
+    const q = hi > lo ? Math.min(4, 1 + Math.floor(((p.v - lo) / (hi - lo)) * 4 - 1e-9)) : 2;
     const el = document.createElement('div');
     el.className = `ivs-mk q${Math.max(1, q)}${p.small ? ' small' : ''}`;
     el.textContent = p.label;
@@ -278,9 +286,13 @@ async function setIvs(metricId) {
   }
   const m = IVS_METRICS.find((x) => x.id === metricId);
   const L = ivsData.lodging;
-  legend.innerHTML = `<span class="key"><b>${escH(m.label)}</b> 비율 · 진할수록 높음</span>`
-    + `<span class="key">점선 = 응답자 100명 미만(표본 적음)</span>`
-    + `<span class="key" style="margin-left:auto">출처: 외래관광객조사 ${m.col != null ? `${L.year}년(KOSIS)` : `${ivsData.party?.year}년 원자료 자체 집계`} · ${m.col != null ? L.year : ivsData.party?.year}년 1~12월 출국 외국인 조사 · ${IVS_SCOPE} · 시·도를 누르면 연도별 추이</span>`;
+  const K = ivsData.kor;
+  legend.innerHTML = m.kor
+    ? `<span class="key"><b>${escH(m.label)}</b> · 진할수록 높음</span>`
+      + `<span class="key" style="margin-left:auto">출처: 국민여행조사 ${K.year}년(KOSIS) — 내국인(만 15세 이상) 국내 숙박여행의 숙박시설유형별 이용 총량 추정치 · ${K.year}년 1~12월 조사 · ${IVS_SCOPE} · 유료 숙박 비중은 가족·친지집·무박 제외</span>`
+    : `<span class="key"><b>${escH(m.label)}</b> 비율 · 진할수록 높음</span>`
+      + `<span class="key">점선 = 응답자 100명 미만(표본 적음)</span>`
+      + `<span class="key" style="margin-left:auto">출처: 외래관광객조사 ${m.col != null ? `${L.year}년(KOSIS)` : `${ivsData.party?.year}년 원자료 자체 집계`} · ${m.col != null ? L.year : ivsData.party?.year}년 1~12월 출국 외국인 조사 · ${IVS_SCOPE} · 시·도를 누르면 연도별 추이</span>`;
   legend.hidden = false;
   if (map.getZoom() > 8) map.easeTo({ center: [127.8, 36.2], zoom: 6.3 });
 }
@@ -439,7 +451,8 @@ export async function initMapView() {
     setZone(true);
   });
   const ivsSel = document.getElementById('map-ivs');
-  ivsSel.innerHTML = '<option value="">끄기</option>' + IVS_METRICS.map((m) => `<option value="${m.id}">${m.label}</option>`).join('');
+  ivsSel.innerHTML = '<option value="">끄기</option>' + ['외국인', '내국인'].map((g) => `<optgroup label="${g} (${g === '외국인' ? '외래관광객조사' : '국민여행조사'})">`
+    + IVS_METRICS.filter((m) => m.group === g).map((m) => `<option value="${m.id}">${m.label}</option>`).join('') + '</optgroup>').join('');
   ivsSel.addEventListener('change', () => { ivsSel.classList.toggle('on', !!ivsSel.value); setIvs(ivsSel.value); });
 
   const [index, core] = await Promise.all([loadMapIndex(), loadCore(), loadMapLibre()]).catch((e) => {

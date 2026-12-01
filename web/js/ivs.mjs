@@ -18,7 +18,13 @@ export const IVS_METRICS = [
   { id: 'relative', label: '친척·친구 집', col: 1 },
   { id: 'solo', label: '혼자 온 여행객', party: 0 },
   { id: 'pair', label: '2명 일행', party: 1 },
+  { id: 'k-volume', group: '내국인', label: '내국인 숙박량 (만 박)', kor: 'volume' },
+  { id: 'k-yoy', group: '내국인', label: '내국인 숙박 증감 (전년 대비)', kor: 'yoy' },
+  { id: 'k-hotel', group: '내국인', label: '내국인 호텔 비중 (유료 숙박 중)', kor: '호텔' },
+  { id: 'k-motel', group: '내국인', label: '내국인 모텔 비중 (유료 숙박 중)', kor: '모텔/여관' },
+  { id: 'k-pension', group: '내국인', label: '내국인 펜션 비중 (유료 숙박 중)', kor: '펜션' },
 ];
+for (const m of IVS_METRICS) m.group ??= '외국인';
 
 /** 앱 시도 약칭(지방행정 인허가 기준) → 조사 시도. 전남광주 통합 후엔 자치구(…구)=옛 광주, 시·군=옛 전남 */
 export function shortSidoKey(sido, sgg) {
@@ -42,6 +48,26 @@ export function ivsBrief(data, sidoKey) {
     solo: P?.party?.[0] ?? null, pair: P?.party?.[1] ?? null, partyYear: data.party?.year ?? null,
     n: P?.n ?? null, small: P?.n != null && P.n < SMALL_N,
   };
+}
+
+// ── 내국인(국민여행조사) — 숙박시설유형별 이용 총량(천 박) ──
+const NOT_PAID = ['가족/친지집', '무박여행'];
+/** 유료 숙박 비중: 가족·친지집·무박 제외, 0 제외, 내림차순 */
+export function korPaid(node, types) {
+  if (!node) return null;
+  const idx = types.map((t, i) => [t, i]).filter(([t]) => !NOT_PAID.includes(t));
+  const paidTotal = Math.round(idx.reduce((a, [, i]) => a + (node.v[i] || 0), 0) * 10) / 10;
+  const rel = node.v[types.indexOf('가족/친지집')] || 0;
+  const items = idx.map(([type, i]) => ({ type, v: node.v[i] || 0, pct: paidTotal ? Math.round(((node.v[i] || 0) / paidTotal) * 1000) / 10 : 0 }))
+    .filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
+  return { paidTotal, relativeShare: node.total ? Math.round((rel / node.total) * 1000) / 10 : null, items };
+}
+/** 시도 요약: 총 숙박량(만 박)·전년 대비·유료 숙박 상위 */
+export function korBrief(kor, sidoKey) {
+  const n = kor?.bySido?.[sidoKey];
+  if (!n) return null;
+  const p = korPaid(n, kor.types);
+  return { sido: sidoKey, year: kor.year, totalMan: Math.round(n.total / 10), yoy: n.yoy, top: p.items, relativeShare: p.relativeShare, paidTotal: p.paidTotal };
 }
 
 /** 짧은 범위 안내 — 배지·신호등·계산기·지도 범례용 */
@@ -77,6 +103,13 @@ export function ivsBriefHtml(b) {
     + (b.small ? ` <small>⚠️ 응답자 ${b.n}명(표본 적음)</small>` : '');
 }
 
+/** 내국인 요약 한 줄 */
+export function korBriefHtml(k) {
+  if (!k) return '';
+  const top = k.top.slice(0, 3).map((x) => `${x.type.replace('콘도미니엄/리조트', '콘도').replace('게스트 하우스', '게스트하우스')} <b>${x.pct}%</b>`).join(' · ');
+  return `🧳 <b>${k.sido} 내국인 숙박</b> ${k.year}: <b>${k.totalMan.toLocaleString('ko-KR')}만 박</b>${k.yoy != null ? ` (전년 ${k.yoy > 0 ? '+' : ''}${k.yoy}%)` : ''} · 유료 숙박 중 ${top}`;
+}
+
 /** 객실 수를 일행 규모 비율로 단순 환산 — 일행 1팀 = 객실 1개 가정, 최대 나머지 방식으로 합을 맞춤 */
 export function roomMixFromParty(rooms, party) {
   if (!Array.isArray(party)) return null;
@@ -103,21 +136,31 @@ export function quarterCompare(table) {
 }
 
 /** 지표 → 시·도 점 피처 [{geometry, properties:{sido, v, label, small, n}}] */
-export function ivsMapFeatures(lodging, party, metricId) {
+export function ivsMapFeatures(lodging, party, metricId, kor = null) {
   const m = IVS_METRICS.find((x) => x.id === metricId);
-  if (!m || !lodging?.bySido) return [];
+  if (!m) return [];
+  if (m.kor ? !kor?.bySido : !lodging?.bySido) return [];
   const out = [];
   for (const [sido, center] of Object.entries(SIDO_CENTER)) {
-    const n = party?.bySido?.[sido]?.n ?? null;
-    let v = null;
-    if (m.col != null) v = lodging.bySido[sido]?.all?.[m.col] ?? null;
-    else v = party?.bySido?.[sido]?.party?.[m.party] ?? null;
-    const known = m.col != null ? !!lodging.bySido[sido] : !!party?.bySido?.[sido];
-    if (!known) continue;
+    let v = null, txt, n = null;
+    if (m.kor) {
+      const b = korBrief(kor, sido);
+      if (!b) continue;
+      if (m.kor === 'volume') { v = b.totalMan; txt = `${v.toLocaleString('ko-KR')}만 박`; }
+      else if (m.kor === 'yoy') { v = b.yoy; txt = v == null ? '–' : `${v > 0 ? '+' : ''}${v}%`; }
+      else { v = b.top.find((x) => x.type === m.kor)?.pct ?? 0; txt = `${v}%`; }
+    } else {
+      n = party?.bySido?.[sido]?.n ?? null;
+      if (m.col != null) v = lodging.bySido[sido]?.all?.[m.col] ?? null;
+      else v = party?.bySido?.[sido]?.party?.[m.party] ?? null;
+      const known = m.col != null ? !!lodging.bySido[sido] : !!party?.bySido?.[sido];
+      if (!known) continue;
+      txt = v == null ? '응답 없음' : `${v}%`;
+    }
     out.push({
       type: 'Feature',
       geometry: { type: 'Point', coordinates: center },
-      properties: { sido, v: v ?? 0, label: `${sido}\n${v == null ? '응답 없음' : `${v}%`}`, small: n != null && n < SMALL_N, n },
+      properties: { sido, v: v ?? 0, label: `${sido}\n${txt}`, small: n != null && n < SMALL_N, n },
     });
   }
   return out;

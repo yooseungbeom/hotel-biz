@@ -1,5 +1,5 @@
 import { loadCore, loadDong, loadVisitors, loadSaturation, loadInbound, loadIvs, getAgg, sumBy } from './data.mjs';
-import { shortSidoKey, ivsBrief, ivsBriefHtml, quarterCompare, ivsAboutHtml, IVS_SCOPE } from './ivs.mjs';
+import { shortSidoKey, ivsBrief, ivsBriefHtml, quarterCompare, ivsAboutHtml, IVS_SCOPE, korPaid, korBrief, korBriefHtml } from './ivs.mjs';
 import { groupedBars, hBars, lineChart } from './charts.mjs';
 import { fmtInt, fmtPct, ymKo, CATS, catLabel, scopeNote, selectedLevel } from './format.mjs';
 import { judge } from './signals.mjs';
@@ -139,6 +139,40 @@ function render() {
   renderRooms(agg, cats);
   renderSeason();
   renderIvsRegion();
+  renderKorRegion();
+}
+
+// ── 내국인 관광객 숙박 형태 (국민여행조사 — 시·도 단위, 천 박) ──
+const fmtMan = (thousand) => `${Math.round(thousand / 10).toLocaleString('ko-KR')}만 박`;
+function renderKorRegion() {
+  const card = document.getElementById('card-kor');
+  const K = ivsData?.kor;
+  if (!K) { card.hidden = true; return; }
+  const nat = state.sido === '전국';
+  const key = nat ? null : shortSidoKey(state.sido, state.sgg !== '전체' ? state.sgg : null);
+  const node = nat ? K.nat : K.bySido?.[key];
+  if (!node) { card.hidden = true; return; }
+  card.hidden = false;
+  const label = nat ? '전국' : key;
+  setFixed('kor-r-fixed', nat ? null : scopeNote(selectedLevel(state), 'sido', key));
+  const p = korPaid(node, K.types);
+  const pick = (t) => p.items.find((x) => x.type === t)?.pct ?? 0;
+  const yoyCls = node.yoy == null ? '' : node.yoy > 3 ? 'signal-good' : node.yoy < -5 ? 'signal-bad' : '';
+  document.getElementById('kor-r-tiles').innerHTML = [
+    { label: `🧳 내국인 숙박량 (${K.year})`, value: fmtMan(node.total), sub: `${label} 방문 국내 숙박여행` },
+    { label: '📊 전년 대비', value: node.yoy == null ? '–' : `${node.yoy > 0 ? '+' : ''}${node.yoy}%`, sub: '숙박량(박) 증감', cls: yoyCls },
+    { label: '🏨 호텔 · 🛏️ 모텔', value: `${pick('호텔')}% · ${pick('모텔/여관')}%`, sub: '유료 숙박 중 비중' },
+    { label: '🏡 펜션 · 콘도', value: `${pick('펜션')}% · ${pick('콘도미니엄/리조트')}%`, sub: `가족·친지집 ${p.relativeShare}%는 제외` },
+  ].map((t) => `<div class="tile ${t.cls || ''}"><div class="label">${t.label}</div><div class="value">${t.value}</div><div class="sub">${t.sub}</div></div>`).join('');
+  hBars(document.getElementById('chart-kor-lodge'), p.items.slice(0, 9).map((x) => ({ label: x.type.replace('콘도미니엄/리조트', '콘도·리조트').replace('자연휴양림내 숙박시설', '자연휴양림').replace('전통 한옥 숙박시설', '한옥').replace('게스트 하우스', '게스트하우스'), value: x.pct, tip: `${x.type}: ${fmtMan(x.v)} (${x.pct}%)` })), { formatV: (v) => `${v}%`, color: 'var(--cat-hotel)' });
+  hBars(document.getElementById('chart-kor-party'), K.party ? K.party.map((v, i) => ({ label: K.partyCols[i], value: v })) : [], { formatV: (v) => `${v}%`, color: 'var(--seq-3)' });
+  const ys = Object.keys(node.totals).sort();
+  document.getElementById('kor-r-trend').innerHTML = `<thead><tr><th>${label} 내국인 숙박량</th>${ys.map((y) => `<th class="num">${y}</th>`).join('')}</tr></thead>`
+    + `<tbody><tr><td>만 박</td>${ys.map((y) => `<td class="num">${Math.round(node.totals[y] / 10).toLocaleString('ko-KR')}</td>`).join('')}</tr></tbody>`;
+  document.getElementById('kor-r-hint').textContent = `· ${label} · ${K.year}년 · 국민여행조사`;
+  document.getElementById('kor-r-note').innerHTML = `출처: 문화체육관광부·한국문화관광연구원 「국민여행조사」(국가승인통계, KOSIS) — 만 15세 이상 국민의 국내 숙박여행을 표본 조사해 <b>여행지(시·도)별로 추정한 숙박시설 유형별 이용 총량</b>(단위 천 박을 만 박으로 표시)입니다. `
+    + `${K.years[0]}~${K.year}년 각 1~12월 조사. 일행 규모는 전국 관광 숙박여행 기준(본인 포함)이라 시·도를 바꿔도 같아요. `
+    + '표본 추정치라 작은 시·도·드문 유형(예: 서울 펜션)은 해마다 크게 흔들릴 수 있어요. 시·군·구 단위 값은 없습니다.';
 }
 
 // ── 외국인 관광객 숙박 형태 (외래관광객조사 — 시·도 단위) ──
@@ -383,8 +417,12 @@ function signalFixedLine(vf) {
 /** 신호등 아래 외국인 숙박 참고 줄 — 판정 점수에는 넣지 않음 */
 function signalIvsLine() {
   if (!ivsData?.lodging || state.sido === '전국') return '';
-  const b = ivsBrief(ivsData, shortSidoKey(state.sido, state.sgg !== '전체' ? state.sgg : null));
-  return b ? `<p class="ivs-brief">${ivsBriefHtml(b)} <small>· ${IVS_SCOPE} · ${b.year}년 1~12월 조사 · 판정 미반영 — 아래 '외국인 관광객 숙박 형태' 카드 참고</small></p>` : '';
+  const key = shortSidoKey(state.sido, state.sgg !== '전체' ? state.sgg : null);
+  const b = ivsBrief(ivsData, key);
+  const k = korBrief(ivsData.kor, key);
+  if (!b && !k) return '';
+  return `<p class="ivs-brief">${b ? ivsBriefHtml(b) : ''}${b && k ? '<br>' : ''}${k ? korBriefHtml(k) : ''}`
+    + ` <small>· ${IVS_SCOPE} · 판정 미반영 — 아래 '외국인·내국인 관광객 숙박 형태' 카드 참고</small></p>`;
 }
 
 const fmtPeople = (v) =>

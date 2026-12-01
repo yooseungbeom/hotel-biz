@@ -100,3 +100,36 @@ test('ivsAboutHtml: 시·도 단위 한계 + 조사 대상·방법·기간·표�
   assert.ok(IVS_SCOPE.includes('시·도'));
   assert.equal(ivsAboutHtml(null), '');
 });
+
+import { korPaid, korBrief } from '../web/js/ivs.mjs';
+const KT = ['호텔', '모텔/여관', '펜션', '콘도미니엄/리조트', '게스트 하우스', '민박', '유스 호스텔', '전통 한옥 숙박시설', '자연휴양림내 숙박시설', '야영(캠핑)', '연수원/수련원', '가족/친지집', '기타', '무박여행'];
+const kor = { year: 2025, types: KT, partyCols: ['1명', '2~3명', '4~5명', '6~10명', '11~20명', '21명이상'], party: [3, 49.9, 38.4, 7.2, 0.9, 0.5],
+  bySido: { 서울: { total: 1000, yoy: -13.8, v: [200, 80, 0, 20, 30, 0, 10, 10, 0, 0, 0, 600, 40, 10] } } };
+
+test('korPaid: 가족·친지집·무박 제외한 유료 숙박 비중(내림차순, 0 제외)', () => {
+  const p = korPaid(kor.bySido.서울, KT);
+  assert.equal(p.paidTotal, 390); // 1000 - 600 - 10
+  assert.equal(p.relativeShare, 60);
+  assert.deepEqual(p.items.slice(0, 3).map((x) => [x.type, x.pct]), [['호텔', 51.3], ['모텔/여관', 20.5], ['기타', 10.3]]);
+  assert.ok(!p.items.some((x) => x.type === '펜션' || x.type === '가족/친지집' || x.type === '무박여행'));
+});
+
+test('korBrief: 시도 요약', () => {
+  const b = korBrief(kor, '서울');
+  assert.equal(b.totalMan, 100); // 1000천박 = 100만 박
+  assert.equal(b.yoy, -13.8);
+  assert.equal(b.top[0].type, '호텔');
+  assert.equal(korBrief(kor, '제주'), null);
+});
+
+test('ivsMapFeatures: 내국인 지표(숙박량·증감·유료 숙박 비중)', () => {
+  const vol = ivsMapFeatures(lodging, party, 'k-volume', kor);
+  const s = vol.find((f) => f.properties.sido === '서울');
+  assert.equal(s.properties.v, 100);
+  assert.equal(s.properties.label, '서울\n100만 박');
+  const y = ivsMapFeatures(lodging, party, 'k-yoy', kor).find((f) => f.properties.sido === '서울');
+  assert.equal(y.properties.label, '서울\n-13.8%');
+  const h = ivsMapFeatures(lodging, party, 'k-hotel', kor).find((f) => f.properties.sido === '서울');
+  assert.equal(h.properties.v, 51.3);
+  assert.ok(IVS_METRICS.some((m) => m.id === 'k-volume' && m.group === '내국인'));
+});

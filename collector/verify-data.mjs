@@ -48,6 +48,14 @@ if (existsSync(join(D, 'ivs-2026q.json'))) {
   add({ name: '2026 분기 잠정치 표 형태', ok: tables.every((t) => t.y2025.q.length === 4 && t.y2026.q.length === Q.quarters.length) });
 }
 
+if (existsSync(join(D, 'kor-lodging.json'))) {
+  const K = load('kor-lodging.json');
+  const sum = Object.values(K.bySido).reduce((a, s) => a + s.total, 0);
+  add({ name: '내국인 숙박: 17개 시도 합 = 전국 총량(±2%)', ok: Object.keys(K.bySido).length === 17 && Math.abs(sum - K.nat.total) / K.nat.total <= 0.02, detail: `${Math.round(sum)} vs ${K.nat.total}천박` });
+  add(checkPercentRows('내국인 숙박 유형 비중 합계 100%', [K.nat.share, ...Object.values(K.bySido).map((s) => s.share)], 0.6));
+  if (K.party) add(checkPercentRows('내국인 일행 분포 합계 100%', [K.party], 1));
+}
+
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;

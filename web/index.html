@@ -111,6 +111,18 @@
         <div id="ivs-r-about"></div>
       </div>
 
+      <div class="card" id="card-kor" hidden>
+        <h2>🧳 내국인 관광객 숙박 형태 <span class="hint" id="kor-r-hint"></span></h2>
+        <p class="nat-warn" id="kor-r-fixed" hidden></p>
+        <div class="tiles" id="kor-r-tiles"></div>
+        <div class="ivs-r-grid">
+          <div><div class="klabel">유료 숙박시설 중 비중 <small>(가족·친지집·무박 제외)</small></div><div id="chart-kor-lodge" class="chart-wrap"></div></div>
+          <div><div class="klabel">일행 규모 (본인 포함) <small>· 전국 관광 숙박여행</small></div><div id="chart-kor-party" class="chart-wrap"></div></div>
+        </div>
+        <div class="lst-table-wrap"><table class="lst-table" id="kor-r-trend"></table></div>
+        <p class="chart-note" id="kor-r-note"></p>
+      </div>
+
       <div class="card" id="card-season">
         <h2>🗓️ 성수기 달력 <span class="hint" id="season-hint"></span></h2>
         <p class="nat-warn" id="season-fixed" hidden></p>
@@ -160,7 +172,7 @@
             <div class="mp-label">🗺️ 지도에 겹쳐 보기 <small>필요할 때만 켜세요</small></div>
             <div class="mp-overlays">
               <label class="mp-sel"><span>용도지역</span><select id="map-zone-sel" aria-label="용도지역 겹쳐 보기"></select></label>
-              <label class="mp-sel"><span>🌏 외국인 숙박 형태 <small>(시·도 단위)</small></span><select id="map-ivs" aria-label="외국인 숙박 형태 시도별 지표"></select></label>
+              <label class="mp-sel"><span>🌏 내·외국인 숙박 형태 <small>(시·도 단위)</small></span><select id="map-ivs" aria-label="외국인 숙박 형태 시도별 지표"></select></label>
             </div>
           </div>
         </div>
@@ -362,12 +374,14 @@
       </div>
 
       <div class="card" id="listing-ivs" hidden>
-        <h2>🌏 외국인 관광객이 묵은 숙박시설 <span class="hint" id="ivs-hint"></span></h2>
+        <h2>🌏 관광객이 묵은 숙박시설 <small>(외국인·내국인)</small> <span class="hint" id="ivs-hint"></span></h2>
         <p class="nat-warn" id="ivs-fixed" hidden></p>
         <div id="ivs-kpis" class="kpis"></div>
         <div class="lst-table-wrap"><table class="lst-table" id="ivs-table"></table></div>
         <p class="lst-mix" id="ivs-party-title" hidden></p>
         <div class="lst-table-wrap"><table class="lst-table" id="ivs-party"></table></div>
+        <p class="lst-mix" id="ivs-kor-title" hidden></p>
+        <div class="lst-table-wrap"><table class="lst-table" id="ivs-kor"></table></div>
         <p class="lst-mix" id="ivs-q26-title" hidden></p>
         <div class="lst-table-wrap"><table class="lst-table" id="ivs-q26"></table></div>
         <p class="basis-note" id="ivs-source"></p>

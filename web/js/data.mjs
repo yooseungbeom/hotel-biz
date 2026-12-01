@@ -77,8 +77,8 @@ export function loadInbound() {
 let ivsPromise = null;
 export function loadIvs() {
   const get = (p) => fetch(p).then((x) => (x.ok ? x.json() : null)).catch(() => null);
-  ivsPromise ??= Promise.all([get('data/ivs-lodging.json'), get('data/ivs-party.json'), get('data/ivs-2026q.json')])
-    .then(([lodging, party, q26]) => ({ lodging, party, q26 }));
+  ivsPromise ??= Promise.all([get('data/ivs-lodging.json'), get('data/ivs-party.json'), get('data/ivs-2026q.json'), get('data/kor-lodging.json')])
+    .then(([lodging, party, q26, kor]) => ({ lodging, party, q26, kor }));
   return ivsPromise;
 }
 

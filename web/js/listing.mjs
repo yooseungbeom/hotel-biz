@@ -7,7 +7,7 @@ import {
   fetchSeptic,
 } from './listing-lib.mjs';
 import { loadMapIndex, loadMapSido, loadIvs } from './data.mjs';
-import { quarterCompare, ivsBrief, ivsBriefHtml, ivsAboutHtml, IVS_SCOPE } from './ivs.mjs';
+import { quarterCompare, ivsBrief, ivsBriefHtml, ivsAboutHtml, IVS_SCOPE, korBrief, korBriefHtml, korPaid } from './ivs.mjs';
 import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts } from './permit.mjs';
 import { fmtEokManwon } from './format.mjs';
 import { openLocation } from './locmap.mjs';
@@ -309,10 +309,24 @@ function renderIvs(data, geo) {
     + (ps && ps.n < 100 ? ` ⚠️ 이 시·도는 응답자가 ${ps.n}명뿐이라 비율이 크게 흔들릴 수 있습니다.` : '')
     + (s.nat ? ' 국적별 행은 표본이 큰 주요 방문 시·도에서만 보여줍니다.' : ' 이 시·도는 국적별 표본이 작아 국적별 비율은 생략했습니다.');
   $('listing-ivs').hidden = false;
+  // 내국인(국민여행조사) — 같은 시·도의 유료 숙박 구성과 숙박량 추이
+  const K = data.kor;
+  const kn = K?.bySido?.[s.sido];
+  if (kn) {
+    const kp = korPaid(kn, K.types);
+    const ys = Object.keys(kn.totals).sort();
+    $('ivs-kor-title').hidden = false;
+    $('ivs-kor-title').innerHTML = `🧳 <b>내국인 숙박</b> (국민여행조사 ${K.year}) — ${esc(s.sido)} 방문 국내 숙박여행 <b>${Math.round(kn.total / 10).toLocaleString('ko-KR')}만 박</b>`
+      + `${kn.yoy != null ? ` (전년 ${kn.yoy > 0 ? '+' : ''}${kn.yoy}%)` : ''} · 가족·친지집 ${kp.relativeShare}% 제외한 유료 숙박 구성`;
+    $('ivs-kor').innerHTML = `<thead><tr>${kp.items.slice(0, 6).map((x) => `<th class="num">${esc(x.type.replace('콘도미니엄/리조트', '콘도·리조트').replace('게스트 하우스', '게스트하우스'))}</th>`).join('')}</tr></thead>`
+      + `<tbody><tr style="font-weight:600">${kp.items.slice(0, 6).map((x) => `<td class="num">${x.pct}%</td>`).join('')}</tr></tbody>`
+      + `<tfoot><tr><td colspan="6" style="font-size:12px;color:var(--text-2)">숙박량 추이(만 박): ${ys.map((y) => `${y} ${Math.round(kn.totals[y] / 10).toLocaleString('ko-KR')}`).join(' → ')}</td></tr></tfoot>`;
+  } else { $('ivs-kor-title').hidden = true; $('ivs-kor').innerHTML = ''; }
   // 맨 위 요약 배지 — 아래 카드까지 내리지 않아도 보이게
   const badge = $('listing-ivs-badge');
   const bf = ivsBrief(data, s.sido);
-  badge.innerHTML = bf ? `${ivsBriefHtml(bf)} <small>· ${IVS_SCOPE} · ${bf.year}년 1~12월 조사 — 아래 '외국인 관광객이 묵은 숙박시설' 카드</small>` : '';
+  const kf = korBrief(data.kor, s.sido);
+  badge.innerHTML = bf ? `${ivsBriefHtml(bf)}${kf ? `<br>${korBriefHtml(kf)}` : ''} <small>· ${IVS_SCOPE} · 각 연도 1~12월 조사 — 아래 '관광객이 묵은 숙박시설' 카드</small>` : '';
   $('ivs-about').innerHTML = ivsAboutHtml(data);
   $('ivs-fixed').textContent = `⚠️ ${s.sido} 전체 값이에요 — 같은 ${s.sido} 안이면 어느 매물·동네를 넣어도 이 수치는 그대로예요. (2026 동향 표는 전국 값)`;
   $('ivs-fixed').hidden = false;
