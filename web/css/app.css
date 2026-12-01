@@ -327,6 +327,24 @@ table.sens td { border-radius: 4px; }
   font-size: 12px; color: var(--text-2); margin-bottom: 10px;
   padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px;
 }
+.zone-legend[hidden] { display: none; } /* display:flex가 hidden을 덮지 않도록 (빈 상자 버그) */
+.map-panel { display: grid; gap: 10px; margin-bottom: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 3%, var(--surface-1)); }
+.mp-row { display: grid; gap: 6px; }
+.mp-row + .mp-row { padding-top: 10px; border-top: 1px dashed var(--border); }
+.mp-label { font-size: 12.5px; font-weight: 600; color: var(--text-1); }
+.mp-label small { font-weight: 400; color: var(--text-2); margin-left: 4px; }
+.mp-row .map-controls { margin-bottom: 0; }
+.seg { display: inline-flex; border: 1px solid var(--axis); border-radius: 999px; overflow: hidden; width: fit-content; max-width: 100%; }
+.seg button { border: 0; background: none; color: var(--text-2); font: inherit; font-size: 13px; padding: 6px 14px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--axis); }
+.seg button[aria-pressed='true'] { background: var(--accent); color: #fff; font-weight: 600; }
+.mp-overlays { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 340px) { .mp-overlays { grid-template-columns: 1fr; } }
+.mp-sel > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-sel { display: grid; gap: 3px; font-size: 11.5px; color: var(--text-2); }
+.mp-sel select { width: 100%; }
+.mp-sel select.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); color: var(--text-1); font-weight: 600; }
 .zone-legend .key { display: inline-flex; align-items: center; gap: 5px; }
 .zone-legend .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 

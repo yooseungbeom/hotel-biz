@@ -1,7 +1,7 @@
 // 지도: MapLibre GL (CDN, 탭 첫 진입 시 지연 로드) + OSM 래스터 타일
 // 로딩 전략: 경량 인덱스로 즉시 표시(낮은 줌=시군구 버블) → 시도별 포인트를 화면 지역 우선 배경 로딩
 import { loadCore, loadMapIndex, loadMapSido, loadIvs } from './data.mjs';
-import { STATUS_MODES, statusPass, bubbleCount, modeFrom } from './map-filter.mjs';
+import { statusPass, bubbleCount, modeFrom } from './map-filter.mjs';
 import { CATS, catLabel } from './format.mjs';
 import { vworldKey, zoneTileUrl, zoneAt, ZONE_OPTIONS, zoneLayersFor, zoneLegendScope, zoneShowsUrbanSwatches } from './vworld.mjs';
 import { deepLinks } from './rates.mjs';
@@ -202,13 +202,7 @@ function bubbleData() {
 /** '폐업 포함' 칩(on/off) + 선택 박스 값 → 필터 모드 */
 function setStatus(includeClosed, selValue = 'all') {
   state.status = modeFrom(includeClosed, selValue);
-  const closedBtn = document.getElementById('map-show-closed');
-  const sel = document.getElementById('map-status');
-  if (closedBtn) closedBtn.setAttribute('aria-pressed', includeClosed);
-  if (sel) {
-    sel.disabled = !includeClosed;
-    sel.value = includeClosed ? state.status : 'all';
-  }
+  for (const b of document.querySelectorAll('#map-status-seg button')) b.setAttribute('aria-pressed', b.dataset.st === state.status);
   refresh();
 }
 
@@ -304,21 +298,19 @@ const zoneLegendHtml = (id) =>
 
 function setZone(on) {
   const legend = document.getElementById('zone-legend');
-  const btn = document.getElementById('map-zone');
+  const sel = document.getElementById('map-zone-sel');
   const key = vworldKey();
   if (on && !key) {
     legend.innerHTML = `이 주소(${location.hostname})에서는 브이월드 키를 쓸 수 없어요 — 키가 yooseungbeom.github.io 전용이라 그 사이트에서 용도지역을 볼 수 있습니다.`;
     legend.hidden = false;
-    btn.setAttribute('aria-pressed', 'false');
     state.zone = false;
+    if (sel) { sel.value = ''; sel.classList.remove('on'); }
     return;
   }
   state.zone = on;
-  btn.setAttribute('aria-pressed', on);
   legend.innerHTML = zoneLegendHtml(state.zoneSel);
   legend.hidden = !on;
-  const sel = document.getElementById('map-zone-sel');
-  if (sel) sel.disabled = !on;
+  if (sel) { sel.value = on ? state.zoneSel : ''; sel.classList.toggle('on', on); }
   if (!map || !map.getLayer('clusters')) return; // 스타일 로드 전이면 load 핸들러에서 적용
   const layers = zoneLayersFor(state.zoneSel);
   if (on && map.getSource('vworld-zone') && map.__zoneLayers !== layers) {
@@ -433,19 +425,22 @@ export async function initMapView() {
     });
     chipBox.appendChild(b);
   }
-  const closedBtn = document.getElementById('map-show-closed');
-  const statusSel = document.getElementById('map-status');
-  statusSel.innerHTML = STATUS_MODES.map((m) => `<option value="${m.id}">${m.label}</option>`).join('');
-  closedBtn.addEventListener('click', () => setStatus(closedBtn.getAttribute('aria-pressed') !== 'true', 'all'));
-  statusSel.addEventListener('change', () => setStatus(true, statusSel.value));
+  // 영업 상태: 영업 중 / 폐업만 / 전체 — 한 번 누르면 바로 적용
+  for (const b of document.querySelectorAll('#map-status-seg button')) {
+    b.addEventListener('click', () => (b.dataset.st === 'open' ? setStatus(false) : setStatus(true, b.dataset.st)));
+  }
   setStatus(false);
-  document.getElementById('map-zone').addEventListener('click', () => setZone(!state.zone));
+  // 겹쳐 보기: 첫 항목 '끄기'
   const zoneSel = document.getElementById('map-zone-sel');
-  zoneSel.innerHTML = ZONE_OPTIONS.map((o) => `<option value="${o.id}">${o.label}</option>`).join('');
-  zoneSel.addEventListener('change', () => { state.zoneSel = zoneSel.value; setZone(true); });
+  zoneSel.innerHTML = '<option value="">끄기</option>' + ZONE_OPTIONS.map((o) => `<option value="${o.id}">${o.id === 'all' ? '모든 용도지역' : o.label}</option>`).join('');
+  zoneSel.addEventListener('change', () => {
+    if (!zoneSel.value) { setZone(false); return; }
+    state.zoneSel = zoneSel.value;
+    setZone(true);
+  });
   const ivsSel = document.getElementById('map-ivs');
   ivsSel.innerHTML = '<option value="">끄기</option>' + IVS_METRICS.map((m) => `<option value="${m.id}">${m.label}</option>`).join('');
-  ivsSel.addEventListener('change', () => setIvs(ivsSel.value));
+  ivsSel.addEventListener('change', () => { ivsSel.classList.toggle('on', !!ivsSel.value); setIvs(ivsSel.value); });
 
   const [index, core] = await Promise.all([loadMapIndex(), loadCore(), loadMapLibre()]).catch((e) => {
     container.innerHTML = `<div class="placeholder">지도 로드 실패: ${e.message}</div>`;

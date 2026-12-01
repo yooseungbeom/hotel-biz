@@ -143,15 +143,26 @@
           <input type="text" id="map-search-input" placeholder="지역·업소명 검색 (예: 마포구, 서교동, 호텔 ○○)" autocomplete="off" disabled />
           <div class="map-search-results" id="map-search-results" hidden></div>
         </div>
-        <div class="map-controls" id="map-cat-chips"></div>
-        <div class="map-controls">
-          <button class="chip" id="map-show-closed" aria-pressed="false"><span>폐업 포함</span></button>
-          <select id="map-status" aria-label="영업 상태 선택" disabled title="'폐업 포함'을 켜면 선택할 수 있어요"></select>
-          <button class="chip" id="map-zone" aria-pressed="false"><span>용도지역</span></button>
-          <select id="map-zone-sel" aria-label="용도지역 종류 선택" disabled title="'용도지역'을 켜면 선택할 수 있어요"></select>
-        </div>
-        <div class="map-controls">
-          <label class="sel"><span>🌏 외국인 숙박 형태 (시·도)</span><select id="map-ivs" aria-label="외국인 숙박 형태 시도별 지표 선택"></select></label>
+        <div class="map-panel">
+          <div class="mp-row">
+            <div class="mp-label">🏷️ 업종 <small>누르면 켜기·끄기</small></div>
+            <div class="map-controls" id="map-cat-chips"></div>
+          </div>
+          <div class="mp-row">
+            <div class="mp-label">📌 영업 상태</div>
+            <div class="seg" id="map-status-seg" role="group" aria-label="영업 상태">
+              <button type="button" data-st="open" aria-pressed="true">영업 중</button>
+              <button type="button" data-st="closed" aria-pressed="false">폐업만</button>
+              <button type="button" data-st="all" aria-pressed="false">전체</button>
+            </div>
+          </div>
+          <div class="mp-row">
+            <div class="mp-label">🗺️ 지도에 겹쳐 보기 <small>필요할 때만 켜세요</small></div>
+            <div class="mp-overlays">
+              <label class="mp-sel"><span>용도지역</span><select id="map-zone-sel" aria-label="용도지역 겹쳐 보기"></select></label>
+              <label class="mp-sel"><span>🌏 외국인 숙박 형태 <small>(시·도 단위)</small></span><select id="map-ivs" aria-label="외국인 숙박 형태 시도별 지표"></select></label>
+            </div>
+          </div>
         </div>
         <div class="zone-legend" id="zone-legend" hidden></div>
         <div class="zone-legend" id="ivs-legend" hidden></div>
