@@ -475,3 +475,60 @@ test('fetchPermits/fetchStores: Worker 경로와 파라미터', async () => {
   assert.match(urls[0], /\/permits\?sigunguCd=44131&bjdongCd=10500&years=3/);
   assert.match(urls[1], /\/stores\?cx=127\.15&cy=36\.8&radius=500/);
 });
+
+// ── 주변 인허가 숙박시설 (지방행정 인허가) ──
+import { sidosNear, licensedNear } from '../web/js/listing-lib.mjs';
+
+test('sidosNear: 반경이 걸치는 시도 bbox만 (경계 근처면 이웃 시도 포함)', () => {
+  const index = { sidos: {
+    서울: { bbox: [126.76, 37.42, 127.18, 37.70] },
+    경기: { bbox: [126.39, 36.90, 127.80, 38.24] },
+    부산: { bbox: [128.81, 35.01, 129.29, 35.38] },
+    기타: { bbox: null },
+  } };
+  assert.deepEqual(sidosNear(index, 37.5665, 126.978, 1000).sort(), ['경기', '서울']);
+  assert.deepEqual(sidosNear(index, 35.16, 129.16, 1000), ['부산']);
+  // 서울 bbox 바깥 700m 지점 → 1km 반경이면 서울 포함
+  assert.ok(sidosNear(index, 37.4137, 127.0, 1000).includes('서울'));
+  assert.deepEqual(sidosNear(null, 37, 127, 1000), []);
+});
+
+const F = ['name', 'cat', 'status', 'open', 'close', 'lng', 'lat', 'rooms', 'addr', 'sgg', 'dong'];
+const set = (rows) => ({ idx: Object.fromEntries(F.map((f, i) => [f, i])), rows });
+// 기준점 (37.5, 127.0): 위도 0.001° ≈ 111m
+const DEF = { name: 'x', cat: 'urban', status: 'open', open: '2020-01-01', close: null, lng: 127.0, lat: 37.5, rooms: null, addr: '', sgg: '강남구', dong: '' };
+const row = (o) => F.map((f) => (f in o ? o[f] : DEF[f]));
+
+test('licensedNear: 반경별 영업 중 업종 수 · 같은 건물 묶음 · 최근 12개월 개·폐업', () => {
+  const now = new Date('2026-12-01');
+  const s = set([
+    row({ cat: 'urban', lat: 37.5 }),                       // 0m
+    row({ cat: 'urban', lat: 37.5 }),                       // 같은 좌표(같은 건물 다른 호실)
+    row({ cat: 'urban', lat: 37.5036 }),                    // ~400m
+    row({ cat: 'motel', lat: 37.5072 }),                    // ~800m (1km에만)
+    row({ cat: 'hotel', lat: 37.52 }),                      // ~2.2km 밖
+    row({ cat: 'urban', status: 'closed', open: '2019-01-01', close: '2026-05-01', lat: 37.501 }), // 폐업(12개월 내)
+    row({ cat: 'urban', status: 'closed', open: '2019-01-01', close: '2024-05-01', lat: 37.501 }), // 오래된 폐업
+    row({ cat: 'urban', open: '2026-03-02', lat: 37.502 }), // 12개월 내 개업, 영업 중
+    row({ cat: 'motel', lng: null, lat: null }),            // 좌표 없음 (같은 시군구)
+    row({ cat: 'motel', lng: null, lat: null, sgg: '서초구' }),
+    row({ cat: 'motel', lng: null, lat: null, status: 'closed' }),
+  ]);
+  const r = licensedNear([s], 37.5, 127.0, { now, sgg: '강남구' });
+  assert.deepEqual(r.radii, [500, 1000]);
+  assert.equal(r.open[500].urban, 4);
+  assert.equal(r.open[500].motel, undefined);
+  assert.equal(r.open[1000].motel, 1);
+  assert.equal(r.total[500], 4);
+  assert.equal(r.total[1000], 5);
+  assert.equal(r.urbanSites500, 3); // 같은 좌표 2건 → 1곳
+  assert.equal(r.opened12.urban, 1);
+  assert.equal(r.closed12.urban, 1);
+  assert.equal(r.noCoordSgg, 1); // 같은 시군구 · 영업 중 · 좌표 없음
+  assert.equal(r.since, '2025-12-01');
+});
+
+test('licensedNear: 데이터 없으면 null', () => {
+  assert.equal(licensedNear([], 37.5, 127), null);
+  assert.equal(licensedNear([null], 37.5, 127), null);
+});

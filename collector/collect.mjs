@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { API_BASE, OP_INFO, MAX_ROWS_PER_PAGE, SERVICES, loadServiceKey } from './config.mjs';
-import { normalize, dedupeKey } from './normalize.mjs';
+import { normalize, markDuplicates } from './normalize.mjs';
 import { aggregate, writeAggregates } from './aggregate.mjs';
 import { writeMapFiles } from './mapfiles.mjs';
 
@@ -96,25 +96,8 @@ for (const svc of SERVICES) {
   }
 }
 
-// 중복 식별: 숙박업/관광숙박업 양쪽 등록 → 관광숙박업 우선
-const byKey = new Map();
-for (const r of all) {
-  const k = dedupeKey(r);
-  if (!k) continue;
-  const prev = byKey.get(k);
-  if (!prev) { byKey.set(k, r); continue; }
-  if (prev.svc !== r.svc) {
-    // tourist 쪽을 남긴다
-    if (prev.svc === 'tourist') r.dup = true;
-    else if (r.svc === 'tourist') prev.dup = true;
-    else r.dup = true;
-  } else if (prev.id && r.id && prev.id !== r.id) {
-    // 같은 서비스 내 동일 주소+상호: 더 최근 인허가만 유지
-    if ((r.open || '') > (prev.open || '')) { prev.dup = true; byKey.set(k, r); }
-    else r.dup = true;
-  }
-}
-const dupCount = all.filter((r) => r.dup).length;
+// 중복 식별(같은 주소+상호): 영업 중 > 관광숙박업 > 최근 인허가 순으로 하나만 남김
+const dupCount = markDuplicates(all);
 
 const aggs = aggregate(all);
 

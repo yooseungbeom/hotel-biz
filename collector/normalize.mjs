@@ -20,7 +20,8 @@ export function toWgs84(x, y) {
 // ── 업종 분류 ───────────────────────────────────────────────
 // 반환: hostel | hotel | motel | stay | living | other | null(제외)
 export function classify(svcId, raw) {
-  if (svcId === 'rural' || svcId === 'hanok' || svcId === 'pension' || svcId === 'foreign') {
+  if (svcId === 'foreign') return 'urban'; // 외국인관광 도시민박업 — 도심 공유숙박(에어비앤비 합법 등록분) 별도 분류
+  if (svcId === 'rural' || svcId === 'hanok' || svcId === 'pension') {
     return 'stay';
   }
   if (svcId === 'tourist') {
@@ -128,4 +129,30 @@ export function dedupeKey(rec) {
   const a = rec.addr.replace(/\s+/g, '').replace(/\(.+?\)/g, '');
   const n = rec.name.replace(/\s+/g, '');
   return `${a}|${n}`;
+}
+
+// 같은 주소+상호 중 하나만 남길 때의 우선순위: 영업 중 > 관광숙박업 > 최근 인허가 > 먼저 들어온 것
+// (예전 폐업 기록이 같은 자리의 영업 중 업소를 가리지 않도록 상태를 가장 먼저 본다)
+const STATUS_RANK = { open: 3, suspended: 2, other: 1, closed: 0 };
+function better(a, b) {
+  const sa = STATUS_RANK[a.status] ?? 1;
+  const sb = STATUS_RANK[b.status] ?? 1;
+  if (sa !== sb) return sa > sb;
+  if (a.svc !== b.svc && (a.svc === 'tourist' || b.svc === 'tourist')) return a.svc === 'tourist';
+  return (a.open || '') > (b.open || '');
+}
+
+/** 중복 후보에 dup=true 표시, 표시한 수 반환 */
+export function markDuplicates(records) {
+  const keep = new Map();
+  let n = 0;
+  for (const r of records) {
+    const k = dedupeKey(r);
+    if (!k) continue;
+    const prev = keep.get(k);
+    if (!prev) { keep.set(k, r); continue; }
+    if (better(r, prev)) { prev.dup = true; keep.set(k, r); } else r.dup = true;
+    n++;
+  }
+  return n;
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, mapStatus, parseRegion, toWgs84, normalize, dedupeKey } from '../collector/normalize.mjs';
+import { classify, mapStatus, parseRegion, toWgs84, normalize, dedupeKey, markDuplicates } from '../collector/normalize.mjs';
 
 test('분류: 관광숙박업 세부업종', () => {
   assert.equal(classify('tourist', { TOUR_LDGBIZ_DTL_NM: '호스텔업' }), 'hostel');
@@ -18,10 +18,53 @@ test('분류: 숙박업 세부업종', () => {
   assert.equal(classify('lodging', { SNTTN_BZSTAT_NM: '생활숙박업' }), 'living');
 });
 
-test('분류: 스테이 계열은 업종 자체로', () => {
-  for (const svc of ['rural', 'hanok', 'pension', 'foreign']) {
+test('분류: 스테이 계열은 업종 자체로 (도시민박은 별도 urban)', () => {
+  for (const svc of ['rural', 'hanok', 'pension']) {
     assert.equal(classify(svc, {}), 'stay');
   }
+  assert.equal(classify('foreign', {}), 'urban');
+});
+
+const R = (o) => ({ addr: '서울특별시 마포구 양화로 100', name: '스테이A', id: o.id || Math.random().toString(36), ...o });
+
+test('markDuplicates: 다른 업종 이중등록 — 영업 중 레코드를 남긴다(폐업 기록에 가려지지 않음)', () => {
+  const closedMotel = R({ svc: 'lodging', status: 'closed', open: '2010-01-01' });
+  const openUrban = R({ svc: 'foreign', status: 'open', open: '2025-03-01' });
+  const n = markDuplicates([closedMotel, openUrban]);
+  assert.equal(n, 1);
+  assert.equal(closedMotel.dup, true);
+  assert.equal(openUrban.dup, undefined);
+});
+
+test('markDuplicates: 같은 상태면 관광숙박업 우선', () => {
+  const l = R({ svc: 'lodging', status: 'open' });
+  const t = R({ svc: 'tourist', status: 'open' });
+  markDuplicates([l, t]);
+  assert.equal(l.dup, true);
+  assert.equal(t.dup, undefined);
+});
+
+test('markDuplicates: 같은 업종 내 — 영업 중 우선, 다음은 최근 인허가', () => {
+  const oldOpen = R({ svc: 'foreign', status: 'open', open: '2018-01-01' });
+  const newClosed = R({ svc: 'foreign', status: 'closed', open: '2024-01-01' });
+  markDuplicates([oldOpen, newClosed]);
+  assert.equal(newClosed.dup, true);
+  assert.equal(oldOpen.dup, undefined);
+  const a = R({ svc: 'foreign', status: 'closed', open: '2018-01-01' });
+  const b = R({ svc: 'foreign', status: 'closed', open: '2024-01-01' });
+  markDuplicates([a, b]);
+  assert.equal(a.dup, true);
+});
+
+test('markDuplicates: 세 건 이상 겹쳐도 하나만 남는다', () => {
+  const xs = [R({ svc: 'lodging', status: 'closed' }), R({ svc: 'rural', status: 'closed' }), R({ svc: 'foreign', status: 'open' })];
+  assert.equal(markDuplicates(xs), 2);
+  assert.deepEqual(xs.map((x) => !!x.dup), [true, true, false]);
+});
+
+test('markDuplicates: 주소·상호 없으면 비교하지 않음', () => {
+  const xs = [{ svc: 'foreign', status: 'open', addr: '', name: 'A' }, { svc: 'foreign', status: 'open', addr: '', name: 'A' }];
+  assert.equal(markDuplicates(xs), 0);
 });
 
 test('영업 상태 매핑', () => {

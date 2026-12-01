@@ -3,9 +3,10 @@ import { vworldKey, zoneAt, jsonp } from './vworld.mjs';
 import {
   geocode, fetchBldg, toPermitBldg, fetchLanduse,
   zonesFrom, nearestSchool, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText, onbidAddress, onbidBidLabel, fairPriceRange, fetchLandInfo,
-  fetchPermits, permitPipeline, fetchStores,
+  fetchPermits, permitPipeline, fetchStores, sidosNear, licensedNear,
   fetchSeptic,
 } from './listing-lib.mjs';
+import { loadMapIndex, loadMapSido } from './data.mjs';
 import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts } from './permit.mjs';
 import { fmtEokManwon } from './format.mjs';
 import { openLocation } from './locmap.mjs';
@@ -193,6 +194,56 @@ function renderPermits(p, geo) {
   $('listing-permits').hidden = false;
 }
 
+// ── 주변 인허가 숙박시설 — 사실 데이터: 행정안전부 지방행정 인허가(지도 데이터 재사용) ──
+const LIC_TYPES = [
+  ['urban', '도시민박 (외국인관광 · 공유숙박)'],
+  ['motel', '모텔 (여관·여인숙)'],
+  ['hotel', '호텔'],
+  ['hostel', '호스텔'],
+  ['living', '생활숙박'],
+  ['stay', '한옥체험·농어촌민박·관광펜션'],
+  ['other', '기타 숙박업'],
+];
+async function loadLicensed(geo) {
+  const index = await loadMapIndex();
+  const names = sidosNear(index, geo.lat, geo.lng, 1000);
+  if (!names.length) return null;
+  const sets = await Promise.all(names.map((n) => loadMapSido(n)));
+  const r = licensedNear(sets, geo.lat, geo.lng, { sgg: geo.sgg || null });
+  return r && { ...r, generated: index.generated };
+}
+function renderLicensed(r) {
+  if (!r) { $('listing-licensed').hidden = true; return; }
+  const n = (x) => (x || 0).toLocaleString('ko-KR');
+  const [r1, r2] = r.radii;
+  const opened = Object.values(r.opened12).reduce((a, b) => a + b, 0);
+  const closed = Object.values(r.closed12).reduce((a, b) => a + b, 0);
+  const kpis = [
+    [`영업 중 (반경 ${r1}m)`, `${n(r.total[r1])}곳`],
+    [`영업 중 (반경 ${r2 / 1000}km)`, `${n(r.total[r2])}곳`],
+    [`도시민박 (반경 ${r1}m)`, `${n(r.open[r1].urban)}곳${r.open[r1].urban ? ` · 건물 ${n(r.urbanSites500)}곳` : ''}`],
+    [`최근 12개월 신규 (${r2 / 1000}km)`, `${n(opened)}곳`, opened > closed ? 'neg' : ''],
+    [`최근 12개월 폐업 (${r2 / 1000}km)`, `${n(closed)}곳`],
+  ];
+  $('licensed-kpis').innerHTML = kpis.map(([l, v, cls]) =>
+    `<div class="kpi"><div class="l" title="${esc(l)}">${esc(l)}</div><div class="v ${cls || ''}">${esc(v)}</div></div>`).join('');
+  const rows = LIC_TYPES.filter(([k]) => r.open[r2][k] || r.opened12[k] || r.closed12[k]);
+  $('licensed-table').innerHTML = rows.length
+    ? `<thead><tr><th>업종</th><th class="num">${r1}m</th><th class="num">${r2 / 1000}km</th><th class="num">신규 12개월</th><th class="num">폐업 12개월</th></tr></thead><tbody>${rows.map(([k, l]) => `
+      <tr><td><span class="lic-sw" style="background:var(--cat-${k})"></span>${esc(l)}</td><td class="num">${n(r.open[r1][k])}</td><td class="num">${n(r.open[r2][k])}</td>
+      <td class="num">${n(r.opened12[k])}</td><td class="num">${n(r.closed12[k])}</td></tr>`).join('')}</tbody>`
+    : '';
+  const asOf = r.generated ? r.generated.slice(0, 10) : '최신';
+  $('licensed-hint').textContent = `· 매물 반경 ${r1}m · ${r2 / 1000}km`;
+  $('licensed-source').innerHTML = `ℹ️ 출처: 행정안전부 지방행정 인허가 데이터(숙박업·관광숙박업·외국인관광 도시민박업·한옥체험업·농어촌민박업·관광펜션업), ${esc(asOf)} 수집본 — 매물 좌표에서 직선거리로 센 업소 수입니다.`
+    + ` 도시민박은 에어비앤비 등으로 합법 영업하려면 등록해야 하는 업종이라 공유숙박 공급을 보여주지만, 미등록 숙소는 빠져 있고 가격·예약률 정보는 없습니다.`
+    + ` 같은 건물의 여러 호실이 따로 등록되는 경우가 많아 '건물'은 같은 좌표를 한 곳으로 센 값입니다.`
+    + ` 신규 = 인허가일이 ${esc(r.since)} 이후(지금 상태 무관), 폐업 = 폐업일이 그 이후인 곳.`
+    + (r.noCoordSgg ? ` ⚠️ 같은 시군구에 좌표가 등록되지 않은 영업 중 업소 ${n(r.noCoordSgg)}곳은 거리를 잴 수 없어 빠졌습니다.` : '')
+    + (rows.length ? '' : ` 반경 ${r2 / 1000}km 안에 인허가 숙박시설이 없습니다.`);
+  $('listing-licensed').hidden = false;
+}
+
 // ── 반경 상권 — 사실 데이터: 소상공인 상가(상권)정보 ──
 function renderStores(s) {
   if (!s || s.error) { $('listing-stores').hidden = true; return; }
@@ -242,7 +293,7 @@ async function analyze() {
   const addr = $('listing-addr').value.trim();
   if (!addr) return;
   status('조회 중…');
-  for (const id of ['listing-result', 'listing-bldg', 'listing-land', 'listing-manual', 'listing-trades', 'listing-permits', 'listing-stores', 'listing-onbid-near', 'listing-loc']) $(id).hidden = true;
+  for (const id of ['listing-result', 'listing-bldg', 'listing-land', 'listing-manual', 'listing-trades', 'listing-permits', 'listing-licensed', 'listing-stores', 'listing-onbid-near', 'listing-loc']) $(id).hidden = true;
   $('listing-addr-echo').textContent = ''; // 이전 검색 주소 잔상 제거
   $('listing-pick').hidden = true;
   $('expos-pick').hidden = true;
@@ -269,6 +320,7 @@ async function analyze() {
   fetchLandInfo(pnu, key, jsonp).then((s) => { if (ctx.geo?.pnu === pnu) renderLand(s); });
   fetchPermits(geo).then((p) => { if (ctx.geo?.pnu === pnu) renderPermits(p, geo); }).catch(() => {});
   fetchStores(geo).then((s) => { if (ctx.geo?.pnu === pnu) renderStores(s); }).catch(() => {});
+  loadLicensed(geo).then((r) => { if (ctx.geo?.pnu === pnu) renderLicensed(r); }).catch(() => {});
   const [landuses, bldgRes] = await Promise.all([
     fetchLanduse(geo.pnu, key, jsonp),
     fetchBldg(geo).catch(() => null),

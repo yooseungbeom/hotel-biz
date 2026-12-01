@@ -347,6 +347,58 @@ function haversineM(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
+// ── 주변 인허가 숙박시설 (지방행정 인허가 — 지도 데이터 재사용) ──
+/** 매물 반경(m)이 걸치는 시도 파일 목록 (지도 index.sidos의 bbox 기준) */
+export function sidosNear(index, lat, lng, radiusM) {
+  if (!index?.sidos) return [];
+  const dLat = radiusM / 111320;
+  const dLng = radiusM / (111320 * Math.cos(rad(lat)));
+  return Object.entries(index.sidos)
+    .filter(([, s]) => s?.bbox && lng + dLng >= s.bbox[0] && lat + dLat >= s.bbox[1] && lng - dLng <= s.bbox[2] && lat - dLat <= s.bbox[3])
+    .map(([k]) => k);
+}
+
+const ymd = (d) => d.toISOString().slice(0, 10);
+/**
+ * 시도 포인트 묶음들({idx, rows}) → 반경별 영업 중 업종 수, 최근 12개월 개·폐업, 좌표 없는 업소 수.
+ * 개업 = 인허가일이 최근 12개월(현재 상태 무관), 폐업 = 폐업 상태 + 폐업일이 최근 12개월 (둘 다 가장 큰 반경 기준).
+ */
+export function licensedNear(sets, lat, lng, { radii = [500, 1000], now = new Date(), sgg = null } = {}) {
+  const ok = (sets || []).filter((s) => s?.idx && Array.isArray(s.rows));
+  if (!ok.length) return null;
+  const maxR = Math.max(...radii);
+  const since = ymd(new Date(now.getTime() - 365 * 864e5));
+  const open = Object.fromEntries(radii.map((r) => [r, {}]));
+  const total = Object.fromEntries(radii.map((r) => [r, 0]));
+  const opened12 = {};
+  const closed12 = {};
+  const urbanPts = new Set();
+  let noCoordSgg = 0;
+  const bump = (o, k) => { o[k] = (o[k] || 0) + 1; };
+  for (const { idx, rows } of ok) {
+    for (const r of rows) {
+      const rl = r[idx.lat];
+      const rg = r[idx.lng];
+      const st = r[idx.status];
+      const cat = r[idx.cat] || 'other';
+      if (rl == null || rg == null) {
+        if (sgg && st === 'open' && r[idx.sgg] === sgg) noCoordSgg++;
+        continue;
+      }
+      if (Math.abs(rl - lat) > 0.02 || Math.abs(rg - lng) > 0.03) continue; // 빠른 사전 거르기(≈2km)
+      const d = haversineM(lat, lng, rl, rg);
+      if (d > maxR) continue;
+      if (st === 'open') {
+        for (const rr of radii) if (d <= rr) { bump(open[rr], cat); total[rr]++; }
+        if (cat === 'urban' && d <= radii[0]) urbanPts.add(`${rg.toFixed(5)},${rl.toFixed(5)}`);
+      }
+      if ((r[idx.open] || '') >= since) bump(opened12, cat);
+      if (st === 'closed' && (r[idx.close] || '') >= since) bump(closed12, cat);
+    }
+  }
+  return { radii, open, total, opened12, closed12, urbanSites500: urbanPts.size, noCoordSgg, since };
+}
+
 /** 가장 가까운 학교·유치원 { distM, name, kind } — 데이터 없으면 null */
 export function nearestSchool(lat, lng, schools) {
   if (!schools?.length) return null;

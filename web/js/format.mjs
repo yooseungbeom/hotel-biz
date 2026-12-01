@@ -22,6 +22,7 @@ export const CATS = [
   { id: 'motel', label: '모텔', varName: '--cat-motel' },
   { id: 'hotel', label: '호텔', varName: '--cat-hotel' },
   { id: 'hostel', label: '호스텔', varName: '--cat-hostel' },
+  { id: 'urban', label: '도시민박', varName: '--cat-urban' },
   { id: 'stay', label: '스테이', varName: '--cat-stay' },
   { id: 'living', label: '생활숙박', varName: '--cat-living' },
   { id: 'other', label: '기타', varName: '--cat-other' },

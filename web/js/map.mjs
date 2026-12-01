@@ -414,6 +414,7 @@ export async function initMapView() {
       'motel', cssColor('--cat-motel'),
       'hotel', cssColor('--cat-hotel'),
       'hostel', cssColor('--cat-hostel'),
+      'urban', cssColor('--cat-urban'),
       'stay', cssColor('--cat-stay'),
       'living', cssColor('--cat-living'),
       cssColor('--cat-other'),
