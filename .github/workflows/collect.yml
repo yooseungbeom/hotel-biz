@@ -92,6 +92,8 @@ jobs:
             git commit -m "data: 실거래·학교·방문자 누적 갱신 [skip ci]"
             git pull --rebase origin main && git push origin HEAD:main
           fi
+      - name: 배포 전 데이터 검증 (실패 시 배포 중단)
+        run: node collector/verify-data.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

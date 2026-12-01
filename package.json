@@ -11,7 +11,8 @@
     "test": "node --test \"tests/**/*.test.mjs\"",
     "trades": "node collector/trades.mjs",
     "onbid": "node collector/onbid.mjs",
-    "schools": "node collector/schools.mjs"
+    "schools": "node collector/schools.mjs",
+    "verify": "node collector/verify-data.mjs"
   },
   "engines": {
     "node": ">=20"
