@@ -96,6 +96,17 @@
         <p class="chart-note" id="visitors-asof" hidden></p>
       </div>
 
+      <div class="card" id="card-ivs" hidden>
+        <h2>🌏 외국인 관광객 숙박 형태 <span class="hint" id="ivs-r-hint"></span></h2>
+        <div class="tiles" id="ivs-r-tiles"></div>
+        <div class="ivs-r-grid">
+          <div><div class="klabel">이용한 숙박시설</div><div id="chart-ivs-lodge" class="chart-wrap"></div></div>
+          <div><div class="klabel">일행 규모 (본인 포함)</div><div id="chart-ivs-party" class="chart-wrap"></div></div>
+        </div>
+        <div class="lst-table-wrap"><table class="lst-table" id="ivs-r-trend"></table></div>
+        <p class="chart-note" id="ivs-r-note"></p>
+      </div>
+
       <div class="card" id="card-season">
         <h2>🗓️ 성수기 달력 <span class="hint" id="season-hint"></span></h2>
         <div class="season-grid" id="season-grid"></div>
@@ -183,6 +194,15 @@
         </details>
       </div>
 
+      <div class="card" id="card-roommix" hidden>
+        <h2>👥 객실 구성 참고 <span class="hint">· 외국인 관광객 일행 규모</span></h2>
+        <div class="selects">
+          <label class="sel"><span>기준</span><select id="roommix-base" aria-label="일행 규모 기준"></select></label>
+        </div>
+        <div class="lst-table-wrap"><table class="lst-table" id="roommix-table"></table></div>
+        <p class="chart-note" id="roommix-note"></p>
+      </div>
+
       <div class="card">
         <h2>💰 수익 계산 결과</h2>
         <div id="calc-hero"></div>
@@ -260,6 +280,7 @@
           <h2>🧾 인허가 가능성 <span class="hint" id="listing-addr-echo"></span></h2>
           <button class="loc-btn" id="listing-loc" type="button" hidden>📍 위치 보기</button>
         </div>
+        <p class="ivs-brief" id="listing-ivs-badge" hidden></p>
         <div id="permit-head"></div>
         <div id="listing-pick" class="lst-pick" hidden></div>
         <div id="permit-rows" class="signal-rows"></div>

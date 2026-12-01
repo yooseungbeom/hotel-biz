@@ -1,6 +1,6 @@
 // 지도: MapLibre GL (CDN, 탭 첫 진입 시 지연 로드) + OSM 래스터 타일
 // 로딩 전략: 경량 인덱스로 즉시 표시(낮은 줌=시군구 버블) → 시도별 포인트를 화면 지역 우선 배경 로딩
-import { loadCore, loadMapIndex, loadMapSido } from './data.mjs';
+import { loadCore, loadMapIndex, loadMapSido, loadIvs } from './data.mjs';
 import { STATUS_MODES, statusPass, bubbleCount, modeFrom } from './map-filter.mjs';
 import { CATS, catLabel } from './format.mjs';
 import { vworldKey, zoneTileUrl, zoneAt, ZONE_OPTIONS, zoneLayersFor, zoneLegendScope, zoneShowsUrbanSwatches } from './vworld.mjs';
@@ -262,9 +262,7 @@ async function setIvs(metricId) {
   for (const id of ['sgg-bubbles', 'sgg-bubble-count']) if (map?.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis);
   if (!metricId) { legend.hidden = true; return; }
   if (!ivsData) {
-    const get = (p) => fetch(p).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const [lodging, party, q26] = await Promise.all([get('data/ivs-lodging.json'), get('data/ivs-party.json'), get('data/ivs-2026q.json')]);
-    ivsData = { lodging, party, q26 };
+    ivsData = await loadIvs();
   }
   if (!map || state.ivs !== metricId) return;
   const feats = ivsMapFeatures(ivsData.lodging, ivsData.party, metricId);

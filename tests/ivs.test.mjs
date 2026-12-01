@@ -56,3 +56,38 @@ test('quarterCompare: 같은 분기끼리 2025 vs 2026, 차이(%p) 소수 1자�
   assert.deepEqual(rows[0].cells.map((c) => [c.q, c.a, c.b, c.d]), [[1, 78.2, 80.5, 2.3], [2, 78.2, 81.9, 3.7], [3, 79.8, 81.8, 2]]);
   assert.deepEqual(quarterCompare(null), []);
 });
+
+import { ivsBrief, shortSidoKey, roomMixFromParty } from '../web/js/ivs.mjs';
+
+test('shortSidoKey: 앱 시도 약칭 → 조사 시도 (전남광주는 자치구=광주, 시·군=전남)', () => {
+  assert.equal(shortSidoKey('서울', '마포구'), '서울');
+  assert.equal(shortSidoKey('전남광주', '광산구'), '광주');
+  assert.equal(shortSidoKey('전남광주', '여수시'), '전남');
+  assert.equal(shortSidoKey('전남광주', null), '전남');
+  assert.equal(shortSidoKey('전국', null), null);
+  assert.equal(shortSidoKey('기타', null), null);
+});
+
+test('ivsBrief: 시도 요약 — 주요 비율·첫해 대비·일행·표본', () => {
+  const b = ivsBrief({ lodging, party }, '서울');
+  assert.equal(b.sido, '서울');
+  assert.equal(b.year, 2025);
+  assert.equal(b.hotel, 79.3);
+  assert.equal(b.guesthouse, 3.4);
+  assert.equal(b.minbak, 3.6);
+  assert.deepEqual(b.minbakFrom, { year: '2023', v: 1.9 });
+  assert.equal(b.solo, 29.5);
+  assert.equal(b.pair, 40.2);
+  assert.equal(b.small, false);
+  assert.equal(ivsBrief({ lodging, party }, '세종').small, true);
+  assert.equal(ivsBrief({ lodging, party }, '제주'), null);
+  assert.equal(ivsBrief(null, '서울'), null);
+});
+
+test('roomMixFromParty: 객실 수를 일행 비율로 단순 환산(최대 나머지 방식, 합 = 객실 수)', () => {
+  assert.deepEqual(roomMixFromParty(10, [29.5, 40.2, 13.1, 8, 9.2]), [3, 4, 1, 1, 1]);
+  const m = roomMixFromParty(7, [8.6, 48.3, 21.5, 11.7, 9.8]);
+  assert.equal(m.reduce((a, b) => a + b, 0), 7);
+  assert.deepEqual(roomMixFromParty(0, [50, 50, 0, 0, 0]), [0, 0, 0, 0, 0]);
+  assert.equal(roomMixFromParty(10, null), null);
+});

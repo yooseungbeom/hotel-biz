@@ -150,6 +150,10 @@ main { max-width: 860px; margin: 0 auto; padding: 16px 16px 72px; }
 .ivs-mk.q3 { background: var(--seq-3); color: #fff; }
 .ivs-mk.q4 { background: var(--seq-4); color: #fff; }
 .ivs-mk.small { opacity: 0.6; border-style: dashed; }
+.ivs-r-grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 10px; }
+.ivs-brief { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.6;
+  background: color-mix(in srgb, var(--cat-hostel) 10%, var(--surface-1)); border-left: 3px solid var(--cat-hostel); color: var(--text-1); }
+.ivs-brief small { color: var(--text-2); }
 .ivs-pop table { border-collapse: collapse; font-size: 12px; margin-top: 4px; }
 .ivs-pop td { padding: 1px 6px 1px 0; }
 .ivs-pop td.num { text-align: right; font-variant-numeric: tabular-nums; }

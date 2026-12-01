@@ -73,6 +73,15 @@ export function loadInbound() {
   return inboundPromise;
 }
 
+/** 외래관광객조사: 시도 숙박시설(KOSIS) + 일행 규모(원자료) + 분기 잠정치(전국) — 없으면 각각 null */
+let ivsPromise = null;
+export function loadIvs() {
+  const get = (p) => fetch(p).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  ivsPromise ??= Promise.all([get('data/ivs-lodging.json'), get('data/ivs-party.json'), get('data/ivs-2026q.json')])
+    .then(([lodging, party, q26]) => ({ lodging, party, q26 }));
+  return ivsPromise;
+}
+
 /** 동 단위 집계: 시군구별 파일을 필요할 때만 로드 */
 const dongCache = new Map();
 export function loadDong(sido, sgg) {

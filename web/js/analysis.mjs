@@ -1,4 +1,5 @@
-import { loadCore, loadDong, loadVisitors, loadSaturation, loadInbound, getAgg, sumBy } from './data.mjs';
+import { loadCore, loadDong, loadVisitors, loadSaturation, loadInbound, loadIvs, getAgg, sumBy } from './data.mjs';
+import { shortSidoKey, ivsBrief, ivsBriefHtml, quarterCompare } from './ivs.mjs';
 import { groupedBars, hBars, lineChart } from './charts.mjs';
 import { fmtInt, fmtPct, ymKo, CATS, catLabel } from './format.mjs';
 import { judge } from './signals.mjs';
@@ -11,6 +12,7 @@ let regionsData = null;
 let dongData = null; // 현재 시군구의 동별 집계
 let visitorsData = null; // 관광공사 방문자 월 집계
 let satData = null; // 포화도(객실당 숙박 수요) 시군구 집계
+let ivsData = null; // 외래관광객조사 {lodging, party, q26}
 export const getAnalysisState = () => ({ ...state, cats: [...state.cats] });
 
 export async function initAnalysis() {
@@ -30,6 +32,7 @@ export async function initAnalysis() {
     if (s) { satData = s; render(); }
   });
   loadInbound().then((d) => renderInbound(d));
+  loadIvs().then((d) => { ivsData = d; render(); });
   const updated = document.getElementById('data-updated');
   if (meta?.generated) updated.textContent = `${meta.generated.slice(0, 10)} 기준`;
 
@@ -130,6 +133,57 @@ function render() {
   renderVisitors();
   renderRooms(agg, cats);
   renderSeason();
+  renderIvsRegion();
+}
+
+// ── 외국인 관광객 숙박 형태 (외래관광객조사 — 시·도 단위) ──
+const IVS_LBL = ['호텔', '친지 집', '게스트하우스', '민박·펜션', '모텔·여관', '기숙사', '콘도·리조트', '기타'];
+const PARTY_LBL = ['혼자', '2명', '3명', '4명', '5명 이상'];
+function renderIvsRegion() {
+  const card = document.getElementById('card-ivs');
+  const L = ivsData?.lodging;
+  if (!L) { card.hidden = true; return; }
+  const key = shortSidoKey(state.sido, state.sgg !== '전체' ? state.sgg : null);
+  const nat = state.sido === '전국';
+  if (!nat && (!key || !L.bySido[key])) { card.hidden = true; return; }
+  card.hidden = false;
+  const Q = ivsData.q26;
+  const P = ivsData.party;
+  // 전국: 잠정치 보고서의 2025 전국값(숙박 상위 5종) + 원자료 전국 일행 / 시도: KOSIS 시도값 + 원자료 시도 일행
+  const lodgeItems = nat
+    ? Object.entries(Q?.lodging || {}).map(([k, v]) => ({ label: k.replace('게스트하우스·호스텔', '게스트하우스').replace('친척·친구 집', '친지 집'), value: v.y2025.total }))
+    : L.bySido[key].all.map((v, i) => ({ label: IVS_LBL[i], value: v ?? 0, tip: v == null ? `${IVS_LBL[i]}: 그해 응답 없음` : null })).filter((x) => x.value > 0 || x.tip);
+  hBars(document.getElementById('chart-ivs-lodge'), lodgeItems, { formatV: (v) => `${v}%`, color: 'var(--cat-hostel)' });
+  const pr = nat ? P?.all : P?.bySido?.[key];
+  hBars(document.getElementById('chart-ivs-party'), pr ? pr.party.map((v, i) => ({ label: PARTY_LBL[i], value: v })) : [], { formatV: (v) => `${v}%`, color: 'var(--seq-3)' });
+  const b = nat ? null : ivsBrief(ivsData, key);
+  const qc = Object.fromEntries(quarterCompare(Q?.lodging).map((r) => [r.name, r.cells[r.cells.length - 1]]));
+  const vq = !nat ? Q?.visitQ3?.[key] : null;
+  const tiles = nat
+    ? [
+        { label: '🏨 호텔 이용 (전국)', value: qc['호텔'] ? `${qc['호텔'].b}%` : '–', sub: qc['호텔'] ? `2026 ${qc['호텔'].q}분기 잠정 · 전년 ${qc['호텔'].a}%` : '' },
+        { label: '🛏️ 게스트하우스 (전국)', value: qc['게스트하우스·호스텔'] ? `${qc['게스트하우스·호스텔'].b}%` : '–', sub: qc['게스트하우스·호스텔'] ? `전년 같은 분기 ${qc['게스트하우스·호스텔'].a}%` : '' },
+        { label: '👤 혼자 온 여행객 (전국)', value: P?.all ? `${P.all.party[0]}%` : '–', sub: P ? `${P.year}년 원자료` : '' },
+      ]
+    : [
+        { label: `🏨 호텔 (${L.year})`, value: b.hotel != null ? `${b.hotel}%` : '–', sub: `${key} 방문 외국인` },
+        { label: '🏡 민박·펜션', value: b.minbak != null ? `${b.minbak}%` : '응답 없음', sub: b.minbakFrom ? `${b.minbakFrom.year}년 ${b.minbakFrom.v}%` : '' },
+        { label: '👤 혼자 · 👥 2명', value: b.solo != null ? `${b.solo}% · ${b.pair}%` : '–', sub: b.n ? `응답자 ${b.n.toLocaleString('ko-KR')}명${b.small ? ' (표본 적음)' : ''}` : '' },
+        { label: '🧭 방문율 (3분기)', value: vq ? `${vq.y2026q3}%` : '–', sub: vq ? `2026 잠정 · 전년 ${vq.y2025q3}%` : '', cls: vq ? (vq.y2026q3 > vq.y2025q3 ? 'signal-good' : vq.y2026q3 < vq.y2025q3 ? 'signal-bad' : '') : '' },
+      ];
+  document.getElementById('ivs-r-tiles').innerHTML = tiles
+    .map((t) => `<div class="tile ${t.cls || ''} ${b?.small ? 'muted' : ''}"><div class="label">${t.label}</div><div class="value">${t.value}</div><div class="sub">${t.sub || ''}</div></div>`).join('');
+  // 연도별 추이(시도) — 표
+  const tr = !nat ? L.bySido[key].trend || {} : {};
+  const ys = Object.keys(tr).sort();
+  document.getElementById('ivs-r-trend').innerHTML = ys.length > 1
+    ? `<thead><tr><th>${key} 연도별</th>${IVS_LBL.map((c) => `<th class="num">${c}</th>`).join('')}</tr></thead><tbody>${ys.map((y) => `<tr><td>${y}년</td>${tr[y].map((v) => `<td class="num">${v == null ? '–' : `${v}%`}</td>`).join('')}</tr>`).join('')}</tbody>`
+    : '';
+  document.getElementById('ivs-r-hint').textContent = nat ? '· 전국' : `· ${key}${state.sido === '전남광주' ? (key === '광주' ? ' (옛 광주광역시 기준)' : ' (옛 전라남도 기준 — 자치구를 고르면 광주)') : ''} · 시·도 평균`;
+  document.getElementById('ivs-r-note').innerHTML = '출처: 문화체육관광부·한국문화관광연구원 「외래관광객조사」(국가승인통계). '
+    + (nat ? `숙박시설은 ${Q ? '2026년 3분기 잠정치 보고서의 2025년 전국값(상위 5종)' : '—'}, ` : `숙박시설 비율은 KOSIS ${L.year}년 확정치(시·도별), `)
+    + `일행 규모는 ${P?.year ?? ''}년 원자료를 조사 가중치로 직접 집계(같은 방법으로 공표치 재현 검증). 시·군구·동 단위 통계는 없어 <b>시·도 전체 평균</b>입니다. `
+    + '공유숙박(에어비앤비)은 별도 항목이 없어 민박·펜션·게스트하우스·기타에 섞여 있고, 일행 수는 한 방 인원이 아닙니다.';
 }
 
 function renderRooms(agg, cats) {
@@ -294,7 +348,15 @@ function renderSignals(agg, cats) {
           `<span class="pill ${lv}">${s.level ? LV_LABEL[s.level] : '자료 없음'}</span></div>`;
       })
       .join('') +
-    `</div>`;
+    `</div>` +
+    signalIvsLine();
+}
+
+/** 신호등 아래 외국인 숙박 참고 줄 — 판정 점수에는 넣지 않음 */
+function signalIvsLine() {
+  if (!ivsData?.lodging || state.sido === '전국') return '';
+  const b = ivsBrief(ivsData, shortSidoKey(state.sido, state.sgg !== '전체' ? state.sgg : null));
+  return b ? `<p class="ivs-brief">${ivsBriefHtml(b)} <small>· 시·도 평균, 판정 미반영 — 아래 '외국인 관광객 숙박 형태' 카드 참고</small></p>` : '';
 }
 
 const fmtPeople = (v) =>

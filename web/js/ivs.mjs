@@ -20,6 +20,53 @@ export const IVS_METRICS = [
   { id: 'pair', label: '2명 일행', party: 1 },
 ];
 
+/** 앱 시도 약칭(지방행정 인허가 기준) → 조사 시도. 전남광주 통합 후엔 자치구(…구)=옛 광주, 시·군=옛 전남 */
+export function shortSidoKey(sido, sgg) {
+  if (!sido) return null;
+  if (sido === '전남광주') return /구$/.test(String(sgg || '').trim()) ? '광주' : '전남';
+  return SIDO_CENTER[sido] ? sido : null;
+}
+
+/** 시도 요약(배지·신호등·계산기용): 주요 숙박 비율, 첫해 대비 민박, 일행 혼자/2명, 표본 적음 */
+export function ivsBrief(data, sidoKey) {
+  const L = data?.lodging?.bySido?.[sidoKey];
+  if (!L) return null;
+  const P = data.party?.bySido?.[sidoKey] ?? null;
+  const years = Object.keys(L.trend || {}).sort();
+  const first = years[0];
+  const fromV = first && first !== String(data.lodging.year) ? L.trend[first]?.[3] : null;
+  return {
+    sido: sidoKey, year: data.lodging.year,
+    hotel: L.all[0], guesthouse: L.all[2], minbak: L.all[3], motel: L.all[4],
+    minbakFrom: fromV != null ? { year: first, v: fromV } : null,
+    solo: P?.party?.[0] ?? null, pair: P?.party?.[1] ?? null, partyYear: data.party?.year ?? null,
+    n: P?.n ?? null, small: P?.n != null && P.n < SMALL_N,
+  };
+}
+
+const pctTxt = (v) => (v == null ? '응답 없음' : `${v}%`);
+/** 요약 한 줄(HTML 조각, 숫자만 들어감) */
+export function ivsBriefHtml(b) {
+  if (!b) return '';
+  const trend = b.minbakFrom && b.minbak != null ? ` <small>(${b.minbakFrom.year} ${b.minbakFrom.v}%${b.minbak > b.minbakFrom.v ? '↑' : b.minbak < b.minbakFrom.v ? '↓' : ''})</small>` : '';
+  return `🌏 <b>${b.sido} 방문 외국인</b> ${b.year}: 호텔 <b>${pctTxt(b.hotel)}</b> · 게스트하우스 <b>${pctTxt(b.guesthouse)}</b> · 민박·펜션 <b>${pctTxt(b.minbak)}</b>${trend}`
+    + (b.solo != null ? ` · 일행 혼자 <b>${b.solo}%</b> · 2명 <b>${b.pair}%</b>` : '')
+    + (b.small ? ` <small>⚠️ 응답자 ${b.n}명(표본 적음)</small>` : '');
+}
+
+/** 객실 수를 일행 규모 비율로 단순 환산 — 일행 1팀 = 객실 1개 가정, 최대 나머지 방식으로 합을 맞춤 */
+export function roomMixFromParty(rooms, party) {
+  if (!Array.isArray(party)) return null;
+  const n = Math.max(0, Math.round(rooms || 0));
+  const total = party.reduce((a, b) => a + (b || 0), 0) || 1;
+  const raw = party.map((p) => ((p || 0) / total) * n);
+  const out = raw.map(Math.floor);
+  let left = n - out.reduce((a, b) => a + b, 0);
+  const order = raw.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0]);
+  for (let k = 0; left > 0 && k < order.length; k++, left--) out[order[k][1]]++;
+  return out;
+}
+
 /** 분기 잠정치 표 {name: {y2025:{q}, y2026:{q}}} → 같은 분기 비교 [{name, cells:[{q, a(2025), b(2026), d(%p)}]}] */
 export function quarterCompare(table) {
   if (!table) return [];

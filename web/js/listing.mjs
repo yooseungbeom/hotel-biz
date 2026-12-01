@@ -6,8 +6,8 @@ import {
   fetchPermits, permitPipeline, fetchStores, sidosNear, licensedNear, ivsFor,
   fetchSeptic,
 } from './listing-lib.mjs';
-import { loadMapIndex, loadMapSido } from './data.mjs';
-import { quarterCompare } from './ivs.mjs';
+import { loadMapIndex, loadMapSido, loadIvs } from './data.mjs';
+import { quarterCompare, ivsBrief, ivsBriefHtml } from './ivs.mjs';
 import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts } from './permit.mjs';
 import { fmtEokManwon } from './format.mjs';
 import { openLocation } from './locmap.mjs';
@@ -247,7 +247,6 @@ function renderLicensed(r) {
 
 // ── 외국인 관광객 숙박 형태 — 국가승인통계 외래관광객조사(설문, 시도 단위) ──
 const IVS_SHORT = ['호텔', '친지 집', '게스트하우스·호스텔', '민박·펜션', '모텔·여관', '기숙사·연수원', '콘도·리조트', '기타'];
-let ivsData;
 const PARTY_COLS = ['혼자', '2명', '3명', '4명', '5명 이상'];
 const PARTY_LODGE = ['호텔', '게스트하우스/호스텔', '민박/펜션', '모텔/여관'];
 function renderIvs(data, geo) {
@@ -310,6 +309,11 @@ function renderIvs(data, geo) {
     + (ps && ps.n < 100 ? ` ⚠️ 이 시·도는 응답자가 ${ps.n}명뿐이라 비율이 크게 흔들릴 수 있습니다.` : '')
     + (s.nat ? ' 국적별 행은 표본이 큰 주요 방문 시·도에서만 보여줍니다.' : ' 이 시·도는 국적별 표본이 작아 국적별 비율은 생략했습니다.');
   $('listing-ivs').hidden = false;
+  // 맨 위 요약 배지 — 아래 카드까지 내리지 않아도 보이게
+  const badge = $('listing-ivs-badge');
+  const bf = ivsBrief(data, s.sido);
+  badge.innerHTML = bf ? `${ivsBriefHtml(bf)} <small>· 시·도 평균 — 아래 '외국인 관광객이 묵은 숙박시설' 카드</small>` : '';
+  badge.hidden = !bf;
 }
 
 // ── 반경 상권 — 사실 데이터: 소상공인 상가(상권)정보 ──
@@ -361,7 +365,7 @@ async function analyze() {
   const addr = $('listing-addr').value.trim();
   if (!addr) return;
   status('조회 중…');
-  for (const id of ['listing-result', 'listing-bldg', 'listing-land', 'listing-manual', 'listing-trades', 'listing-permits', 'listing-licensed', 'listing-ivs', 'listing-stores', 'listing-onbid-near', 'listing-loc']) $(id).hidden = true;
+  for (const id of ['listing-result', 'listing-bldg', 'listing-land', 'listing-manual', 'listing-trades', 'listing-permits', 'listing-licensed', 'listing-ivs', 'listing-stores', 'listing-onbid-near', 'listing-loc', 'listing-ivs-badge']) $(id).hidden = true;
   $('listing-addr-echo').textContent = ''; // 이전 검색 주소 잔상 제거
   $('listing-pick').hidden = true;
   $('expos-pick').hidden = true;
@@ -389,9 +393,7 @@ async function analyze() {
   fetchPermits(geo).then((p) => { if (ctx.geo?.pnu === pnu) renderPermits(p, geo); }).catch(() => {});
   fetchStores(geo).then((s) => { if (ctx.geo?.pnu === pnu) renderStores(s); }).catch(() => {});
   loadLicensed(geo).then((r) => { if (ctx.geo?.pnu === pnu) renderLicensed(r); }).catch(() => {});
-  (ivsData !== undefined ? Promise.resolve(ivsData)
-    : Promise.all([loadJson('data/ivs-lodging.json'), loadJson('data/ivs-party.json'), loadJson('data/ivs-2026q.json')])
-      .then(([lodging, party, q26]) => (ivsData = { lodging, party, q26 })))
+  loadIvs()
     .then((d) => { if (ctx.geo?.pnu === pnu) renderIvs(d, geo); });
   const [landuses, bldgRes] = await Promise.all([
     fetchLanduse(geo.pnu, key, jsonp),

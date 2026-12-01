@@ -2,6 +2,42 @@ import { profit, sensitivity, paybackSummary, purchaseReturn, seasonalRevenue } 
 import { currentSeasonIndex } from './analysis.mjs';
 import { fmtPct, fmtEokManwon, fmtWon } from './format.mjs';
 import { readRates, deleteRate, mergeRates, summarizeRates, refFor, saveRef, readRefs, encodeShare, authorsOf } from './rates.mjs';
+import { loadIvs } from './data.mjs';
+import { shortSidoKey, roomMixFromParty } from './ivs.mjs';
+
+// ── 객실 구성 참고 (외래관광객조사 일행 규모 — 계산에는 넣지 않음) ──
+let ivs = null;
+let regionKey = null; // 지역 분석에서 고른 시도 → 조사 시도
+const PARTY_LBL = ['혼자', '2명', '3명', '4명', '5명 이상'];
+const ROOM_LBL = ['1인실', '2인실', '3인실', '4인실', '5인 이상(패밀리·도미토리)'];
+const LODGE_BASES = ['게스트하우스/호스텔', '민박/펜션', '모텔/여관', '호텔'];
+function renderRoomMix() {
+  const card = $('card-roommix');
+  const P = ivs?.party;
+  if (!P) { card.hidden = true; return; }
+  card.hidden = false;
+  const sel = $('roommix-base');
+  const opts = [
+    ...(regionKey && P.bySido?.[regionKey] ? [[`sido:${regionKey}`, `${regionKey}에서 숙박한 외국인 (개별여행·에어텔)`]] : []),
+    ...LODGE_BASES.filter((k) => P.byLodging?.[k]).map((k) => [`lodge:${k}`, `전국 · ${k} 이용객`]),
+    ['all', '전국 · 전체 외국인 (개별여행·에어텔)'],
+  ];
+  const prev = sel.value;
+  sel.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  sel.value = opts.some(([v]) => v === prev) ? prev : opts[0][0];
+  const [kind, name] = sel.value.split(':');
+  const node = kind === 'sido' ? P.bySido[name] : kind === 'lodge' ? P.byLodging[name] : P.all;
+  // 단체여행은 일행이 수십 명이라 객실 구성 참고엔 개별여행·에어텔 분포를 우선 사용
+  const party = node.partyIndep || node.party;
+  const rooms = Math.max(1, Number($('c-rooms').value) || 0);
+  const mix = roomMixFromParty(rooms, party);
+  $('roommix-table').innerHTML = `<thead><tr><th>일행 (본인 포함)</th>${PARTY_LBL.map((l) => `<th class="num">${l}</th>`).join('')}</tr></thead><tbody>`
+    + `<tr><td>비율</td>${party.map((v) => `<td class="num">${v}%</td>`).join('')}</tr>`
+    + `<tr style="font-weight:600"><td>객실 ${rooms}실 단순 환산</td>${mix.map((v, i) => `<td class="num" title="${ROOM_LBL[i]}">${v}실</td>`).join('')}</tr></tbody>`;
+  $('roommix-note').innerHTML = `출처: 「외래관광객조사」 ${P.year}년 원자료를 조사 가중치로 직접 집계(응답자 ${(node.nIndep || node.n).toLocaleString('ko-KR')}명${node.nIndep ? ', 개별여행·에어텔 기준' : ''}). `
+    + '<b>단순 환산</b>은 일행 1팀이 방 1개를 쓴다고 가정해 객실 수를 비율대로 나눈 <b>참고치</b>예요 — 4명 일행이 2인실 2개를 쓰기도 하고, 내국인 손님은 빠져 있어 그대로 정답은 아닙니다. 수익 계산에는 넣지 않아요.'
+    + (node.n < 100 ? ` ⚠️ 응답자가 ${node.n}명이라 비율이 크게 흔들릴 수 있어요.` : '');
+}
 
 const $ = (id) => document.getElementById(id);
 const inputs = ['rooms', 'adr', 'occ', 'fee', 'rent', 'labor', 'fixed', 'var', 'deposit', 'capex', 'direct', 'tax', 'loan', 'rate', 'duprice', 'ducount', 'buy', 'acq'];
@@ -35,6 +71,7 @@ function readParams() {
 function render() {
   const p = readParams();
   const r = profit(p);
+  renderRoomMix();
 
   const sign = (x) => (x >= 0 ? 'pos' : 'neg');
   const hasTax = r.tax > 0;
@@ -345,6 +382,8 @@ function loadRefInputs() {
 
 export function initCalc() {
   for (const id of inputs) $(`c-${id}`).addEventListener('input', render);
+  $('roommix-base').addEventListener('change', renderRoomMix);
+  loadIvs().then((d) => { ivs = d; renderRoomMix(); });
   $('c-vat').addEventListener('change', render);
   $('c-season').addEventListener('change', render);
   $('btn-ref-save').addEventListener('click', () => {
@@ -451,7 +490,8 @@ export function applySharedCalc(data) {
 /** 지역 분석 → 계산기 컨텍스트 적용 */
 export function applyRegionContext(ctx) {
   const hint = $('calc-region-hint');
-  if (!ctx) { hint.textContent = ''; return; }
+  regionKey = ctx ? shortSidoKey(ctx.sido, ctx.sgg) : null;
+  if (!ctx) { hint.textContent = ''; renderRoomMix(); return; }
   // 내가 기록한 이 지역 요금 평균을 힌트로
   const sum = ctx.sgg ? summarizeRates(readRates(), { sgg: ctx.sgg, dong: ctx.dong || undefined }) : null;
   hint.textContent =
