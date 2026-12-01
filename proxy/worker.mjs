@@ -91,19 +91,33 @@ async function handlePermits(q, env, fetchImpl, opts, allow) {
   let scanned = 0;
   let total = 0;
   let truncated = false;
+  const retryDelayMs = opts.retryDelayMs ?? 400;
   for (let page = 1; ; page++) {
     const qs = new URLSearchParams({ sigunguCd, bjdongCd, startDate: from, endDate: to, _type: 'json', numOfRows: '100', pageNo: String(page) });
     let data;
-    try {
-      const res = await fetchImpl(`${PMS_BASE}/getApBasisOulnInfo?serviceKey=${env.DATA_GO_KR_KEY}&${qs}`);
-      const text = await res.text();
-      if (text.trimStart().startsWith('<')) {
-        const code = (text.match(/<returnReasonCode>\s*(\d+)/) || [])[1];
-        return json({ error: code === '22' ? 'quota' : 'upstream', detail: code || 'xml' }, 502, allow);
+    // 건축HUB는 간헐적으로 오류·'0건'을 돌려줌 → 첫 페이지 0건·오류는 최대 3회 시도(한도초과 22는 즉시 반환)
+    for (let attempt = 1; ; attempt++) {
+      let err = null;
+      try {
+        const res = await fetchImpl(`${PMS_BASE}/getApBasisOulnInfo?serviceKey=${env.DATA_GO_KR_KEY}&${qs}`);
+        const text = await res.text();
+        if (text.trimStart().startsWith('<')) {
+          const code = (text.match(/<returnReasonCode>\s*(\d+)/) || [])[1];
+          if (code === '22') return json({ error: 'quota', detail: code }, 502, allow);
+          err = { error: 'upstream', detail: code || 'xml' };
+        } else {
+          data = JSON.parse(text);
+        }
+      } catch {
+        err = { error: 'upstream', detail: 'network' };
       }
-      data = JSON.parse(text);
-    } catch {
-      return json({ error: 'upstream', detail: 'network' }, 502, allow);
+      const empty = !err && page === 1 && !Number(data?.response?.body?.totalCount || 0);
+      if (!err && !empty) break;
+      if (attempt >= 3) {
+        if (err) return json(err, 502, allow);
+        break; // 3회 모두 0건이면 실제 0건으로 봄
+      }
+      if (retryDelayMs) await new Promise((r) => setTimeout(r, retryDelayMs * attempt));
     }
     const body = data?.response?.body;
     total = Number(body?.totalCount || 0);

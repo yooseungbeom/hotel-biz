@@ -221,3 +221,16 @@ test('worker: /stores 반경은 최대 1000m, 좌표 누락은 400', async () =>
   assert.match(u, /radius=1000/);
   assert.equal((await handleRequest(req('/stores?cx=127'), ENV, async () => null)).status, 400);
 });
+
+test('worker: /permits 첫 페이지가 일시적으로 0건이면 재시도(건축HUB 간헐 0건)', async () => {
+  let n = 0;
+  const fetchImpl = async () => {
+    n++;
+    const total = n === 1 ? 0 : 1;
+    const items = n === 1 ? [] : [{ platPlc: 'X 1번지', mainPurpsCdNm: '숙박시설', archGbCdNm: '신축', archPmsDay: '20250101' }];
+    return new Response(JSON.stringify({ response: { header: { resultCode: '00' }, body: { items: { item: items }, totalCount: total } } }));
+  };
+  const body = await (await handleRequest(req('/permits?sigunguCd=26350&bjdongCd=10600'), ENV, fetchImpl, { now: new Date('2026-12-01'), retryDelayMs: 0 })).json();
+  assert.equal(n, 2);
+  assert.equal(body.items.length, 1);
+});
