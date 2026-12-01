@@ -45,10 +45,18 @@ export function sidoKey(name) {
 // 시도 토큰: '인천광역시'·'경기도'·'전남광주통합특별시' 또는 짧은 이름 단독('인천') — '세종대로' 같은 도로명은 제외
 const SIDO_TOKEN = /^(?:[가-힣]+(?:특별시|광역시|특별자치시|특별자치도|통합특별시)|[가-힣]{2,4}도|서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)$/;
 
-/** 지번/도로명 지오코딩 1회 — 입력 시도와 다른 시도로 매칭되면 버림 */
+// 도로명 토큰: '해안로'·'큰시장길'·'세종대로'·'중앙로123번길' — 법정동('을지로2가'·'신부동')은 해당 안 됨
+const ROAD_TOKEN = /^[가-힣A-Za-z0-9·.]+(?:로|길)$/;
+const hasRoadName = (addr) => String(addr || '').trim().split(/\s+/).some((t) => ROAD_TOKEN.test(t));
+
+/**
+ * 지번/도로명 지오코딩 1회 — 입력 시도와 다른 시도로 매칭되면 버림.
+ * 도로명 검색은 입력에 도로명이 있을 때만: 브이월드 ROAD는 '강문동 286'(없는 지번)을
+ * '해안로 286 (강문동)'처럼 다른 건물로 퍼지 매칭함(2026-12-01 실측).
+ */
 async function resolveOnce(addr, key, jsonpImpl, wantSido) {
   let r = await callGeocoder(addr, key, 'PARCEL', jsonpImpl);
-  if (!r) r = await callGeocoder(addr, key, 'ROAD', jsonpImpl);
+  if (!r && hasRoadName(addr)) r = await callGeocoder(addr, key, 'ROAD', jsonpImpl);
   if (!r) return null;
   if (wantSido && sidoKey(r.refined?.structure?.level1) !== wantSido) return null;
   return r;
@@ -259,13 +267,28 @@ export function tradesNear(items, sggCd, n = 10) {
   return { list: list.slice(0, n), medianUnitPrice };
 }
 
-/** 공매 물건명 '시도 시군구 동 1005-19 숙박시설 …' → 지번 주소까지만(지오코딩용). 지번 없으면 null */
-export function onbidAddress(name) {
+/**
+ * 공매 물건명 '시도 시군구 동 1005-19 숙박시설 …' → 지번 주소까지만(지오코딩용). 지번 없으면 null.
+ * emd(수집 데이터의 읍면동)가 주어지면 물건명의 같은 자리 오타('봉편면'→'봉평면')를 교정 —
+ * 글자 수·끝 글자(읍/면/동)가 같을 때만 바꿈(구가 있는 시의 '팔달구' 자리는 손대지 않음).
+ */
+export function onbidAddress(name, emd) {
   const t = String(name || '').trim().split(/\s+/);
+  const e = String(emd || '').trim();
+  if (e && t[2] && t[2] !== e && t[2].length === e.length && /[읍면동]$/.test(e) && t[2].slice(-1) === e.slice(-1)) {
+    t[2] = e;
+  }
   for (let i = 2; i < t.length; i++) {
     if (/^\d+(-\d+)?$/.test(t[i])) return t.slice(0, i + 1).join(' ');
   }
   return null;
+}
+
+/** 공매 입찰 기간 표기 — 기간이 지난 물건(수의계약 가능 등)은 '마지막 입찰 … (종료)' */
+export function onbidBidLabel(o, now = new Date()) {
+  const range = `${o?.bidBegin || '?'} ~ ${o?.bidEnd || '?'}`;
+  const end = o?.bidEnd ? new Date(`${o.bidEnd.replace(' ', 'T')}:00+09:00`) : null;
+  return end && !Number.isNaN(end.getTime()) && end < now ? `마지막 입찰 ${range} (종료)` : `입찰 ${range}`;
 }
 
 /** 적정 매입가 범위 = 연면적 × 주변 숙박시설 실거래 ㎡당가(만원)의 25·50·75% 분위. 3건 미만이면 null */

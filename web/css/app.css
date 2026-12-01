@@ -2,7 +2,8 @@
 :root {
   color-scheme: light;
   --surface-1: #ffffff;
-  --page: #fbfcfd;
+  --page: #f1f4f8;
+  --card-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 2px 6px rgba(16, 24, 40, 0.05);
   --text-1: #141d2b;
   --text-2: #46566c;
   --grid: #eef1f5;
@@ -33,11 +34,12 @@
   color-scheme: dark;
   --surface-1: #191919;
   --page: #0b0b0b;
+  --card-shadow: none;
   --text-1: #f2f3f5;
   --text-2: #b0b7c1;
   --grid: #303030;
   --axis: #474747;
-  --border: #2a2f36;
+  --border: #2f353d;
   --accent: #338ced;
   --good-text: #53c556;
   --bad-text: #eb6263;
@@ -54,11 +56,12 @@
     color-scheme: dark;
     --surface-1: #191919;
     --page: #0b0b0b;
+    --card-shadow: none;
     --text-1: #f2f3f5;
     --text-2: #b0b7c1;
     --grid: #303030;
     --axis: #474747;
-    --border: #2a2f36;
+    --border: #2f353d;
     --accent: #338ced;
     --good-text: #53c556;
     --bad-text: #eb6263;
@@ -117,9 +120,25 @@ main { max-width: 860px; margin: 0 auto; padding: 16px 16px 72px; }
 
 .card {
   background: var(--surface-1); border: 1px solid var(--border);
-  border-radius: 10px; padding: 15px 16px; margin-bottom: 12px;
+  border-radius: 12px; padding: 15px 16px; margin-bottom: 16px;
+  box-shadow: var(--card-shadow);
 }
-.card h2 { font-size: 12.5px; margin: 0 0 10px; color: var(--text-2); font-weight: 700; letter-spacing: 0.04em; }
+/* 카드 제목 = 섹션 헤더: 본문과 구분선으로 분리 */
+.card h2 {
+  font-size: 14px; margin: 0 0 12px; padding-bottom: 10px;
+  border-bottom: 1px solid var(--grid);
+  color: var(--text-1); font-weight: 700; letter-spacing: 0.01em;
+}
+.lst-result-head { border-bottom: 1px solid var(--grid); padding-bottom: 10px; }
+.lst-result-head h2 { border-bottom: none; padding-bottom: 0; }
+/* 매물 분석 결과 카드: 카드마다 상단 색 띠로 종류 구분 */
+#view-listing > .card { border-top: 4px solid var(--sec, var(--border)); }
+#listing-result { --sec: var(--accent); }
+#listing-bldg { --sec: var(--cat-hostel); }
+#listing-manual { --sec: var(--cat-other); }
+#listing-trades { --sec: var(--cat-hotel); }
+#listing-onbid-near { --sec: var(--cat-stay); }
+#onbid-all-card { --sec: var(--cat-living); }
 .klabel { font-size: 11.5px; font-weight: 700; color: var(--text-2); letter-spacing: 0.04em; margin: 14px 0 7px; }
 .card h2 .hint { font-weight: 400; font-size: 12px; color: var(--text-2); }
 
@@ -440,7 +459,11 @@ table.sens td { border-radius: 4px; }
 
 /* 공매 물건 목록 */
 .ob-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
-.ob-item { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.ob-item {
+  border: 1px solid var(--border); border-left: 4px solid var(--sec, var(--accent));
+  border-radius: 10px; padding: 12px 14px;
+  background: color-mix(in srgb, var(--grid) 40%, var(--surface-1));
+}
 .ob-top { display: flex; align-items: flex-start; gap: 8px; justify-content: space-between; }
 .ob-name { flex: 1; font-size: 13.5px; font-weight: 600; line-height: 1.4; min-width: 0; }
 .ob-prices { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
@@ -470,7 +493,7 @@ table.sens td { border-radius: 4px; }
   border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 600;
 }
 .loc-btn:hover { border-color: var(--accent); color: var(--accent); }
-.lst-result-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.lst-result-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .lst-result-head h2 { margin: 0; }
 
 /* ── PC 넓은 화면: 폭을 화면에 맞춰 넓히고 카드를 여러 열로 흐르게 (모든 탭) ── */
@@ -482,6 +505,7 @@ table.sens td { border-radius: 4px; }
   #view-analysis > .card:first-child,
   #view-listing > .card:first-child,
   #view-listing > .card:last-child,
+  #listing-trades,
   .view > .btn-row,
   .view > p.note { column-span: all; }
   #map-container { height: calc(100dvh - 200px); min-height: 560px; }

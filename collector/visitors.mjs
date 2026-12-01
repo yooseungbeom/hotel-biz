@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { loadServiceKey } from './config.mjs';
-import { recentMonths, aggregateVisitors } from './visitors-lib.mjs';
+import { recentMonths, aggregateVisitors, restoreSaved } from './visitors-lib.mjs';
 
 const KEY = loadServiceKey();
 if (!KEY) {
@@ -25,6 +25,7 @@ const ROWS = 9000; // 1개월 ≈ 792행×31일 ≈ 2.5만 → 3페이지
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'web', 'data');
+const SAVED = join(ROOT, 'data', 'visitors.json'); // 마지막 성공본(CI가 커밋) — 수집 실패 시 복원
 mkdirSync(OUT, { recursive: true });
 
 class NotRegistered extends Error {}
@@ -84,6 +85,11 @@ try {
     console.warn('관광공사 DataLab API가 아직 활용신청되지 않았습니다 — 방문자 데이터 생략.');
     process.exit(0);
   }
+  console.error(`방문자수 수집 실패: ${e?.name || ''} ${e?.message || e}`);
+  if (restoreSaved(SAVED, join(OUT, 'visitors.json'))) {
+    console.warn('마지막 성공본(data/visitors.json)으로 복원했습니다 — 다음 수집 때 다시 갱신합니다.');
+    process.exit(0);
+  }
   throw e;
 }
 
@@ -94,7 +100,10 @@ if (!all.length) {
 
 const aggs = aggregateVisitors(all, months);
 const generated = new Date().toISOString();
-writeFileSync(join(OUT, 'visitors.json'), JSON.stringify({ generated, months, ...aggs }));
+const body = JSON.stringify({ generated, months, ...aggs });
+writeFileSync(join(OUT, 'visitors.json'), body);
+mkdirSync(dirname(SAVED), { recursive: true });
+writeFileSync(SAVED, body);
 console.log(
   `완료 (${Math.round((Date.now() - t0) / 1000)}s): ${all.length} rows → 시군구 ${Object.keys(aggs.sgg).length}곳, web/data/visitors.json`,
 );

@@ -2,7 +2,7 @@
 import { vworldKey, zoneAt, jsonp } from './vworld.mjs';
 import {
   geocode, fetchBldg, toPermitBldg, fetchLanduse,
-  zonesFrom, nearestSchoolM, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText, onbidAddress, fairPriceRange,
+  zonesFrom, nearestSchoolM, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText, onbidAddress, onbidBidLabel, fairPriceRange,
   fetchSeptic,
 } from './listing-lib.mjs';
 import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts } from './permit.mjs';
@@ -168,7 +168,7 @@ async function analyze() {
 
   const geo = key ? await geocode(addr, key, jsonp) : null;
   if (!geo) {
-    status(key ? '주소를 찾지 못했습니다 — 지번 주소로 다시 시도하거나 아래에 직접 입력하세요.'
+    status(key ? '주소를 찾지 못했습니다 — 지번(동·번지)이 맞는지, 또는 도로명 주소(…로·…길 번호)로 다시 시도하거나 아래에 직접 입력하세요.'
                : '브이월드 키가 없는 환경입니다 — 아래에 건물 정보를 직접 입력하세요.');
     $('listing-manual').hidden = false;
     judgeAndRender(null, null);
@@ -273,7 +273,7 @@ function onbidListHtml(items) {
       <div class="ob-top">
         <span class="ob-name">${esc(o.name)}</span>
         <span class="pill none">${esc(o.status || o.prpt)}</span>
-        ${onbidAddress(o.name) ? `<button class="loc-btn" type="button" data-loc-addr="${esc(onbidAddress(o.name))}" data-loc-title="${esc(o.name)}">📍 위치 보기</button>` : ''}
+        ${onbidAddress(o.name, o.emd) ? `<button class="loc-btn" type="button" data-loc-addr="${esc(onbidAddress(o.name, o.emd))}" data-loc-title="${esc(o.name)}">📍 위치 보기</button>` : ''}
       </div>
       <div class="ob-prices">
         <span>감정가 <b>${o.apprAmt ? fmtEokManwon(o.apprAmt) : '–'}</b></span>
@@ -281,7 +281,7 @@ function onbidListHtml(items) {
       </div>
       <div class="ob-meta">
         ${o.failedCnt ? `<span>유찰 ${o.failedCnt}회</span>` : ''}
-        <span>입찰 ${esc(o.bidBegin || '?')} ~ ${esc(o.bidEnd || '?')}</span>
+        <span>${esc(onbidBidLabel(o))}</span>
         <a href="#" data-copy="${esc(o.no)}" title="물건관리번호 복사">${esc(o.no)}</a>
       </div>
     </div>`;

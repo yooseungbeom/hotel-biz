@@ -52,3 +52,24 @@ test('aggregateVisitors: 세종 명칭 통일·범위 밖 날짜 무시', () => 
   const { sgg } = aggregateVisitors(items, months);
   assert.deepEqual(sgg['세종|세종시'].out, [10]);
 });
+
+import { mkdtempSync, writeFileSync as wfs, readFileSync as rfs, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join as pjoin } from 'node:path';
+import { restoreSaved } from '../collector/visitors-lib.mjs';
+
+test('restoreSaved: 수집 실패 시 마지막 성공본을 배포 폴더로 복원', () => {
+  const dir = mkdtempSync(pjoin(tmpdir(), 'vis-'));
+  const saved = pjoin(dir, 'saved.json');
+  const out = pjoin(dir, 'out', 'visitors.json');
+  wfs(saved, '{"generated":"2026-11-30","months":["2026-10"]}');
+  assert.equal(restoreSaved(saved, out), true);
+  assert.equal(JSON.parse(rfs(out, 'utf8')).generated, '2026-11-30');
+});
+
+test('restoreSaved: 성공본이 없으면 false, 아무것도 만들지 않음', () => {
+  const dir = mkdtempSync(pjoin(tmpdir(), 'vis-'));
+  const out = pjoin(dir, 'visitors.json');
+  assert.equal(restoreSaved(pjoin(dir, 'none.json'), out), false);
+  assert.equal(existsSync(out), false);
+});

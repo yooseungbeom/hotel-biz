@@ -74,9 +74,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/trades data/trades-state.json data/schools 2>/dev/null || true
+          git add data/trades data/trades-state.json data/schools data/visitors.json 2>/dev/null || true
           if ! git diff --cached --quiet; then
-            git commit -m "data: 실거래·학교 누적 갱신 [skip ci]"
+            git commit -m "data: 실거래·학교·방문자 누적 갱신 [skip ci]"
             git pull --rebase origin main && git push origin HEAD:main
           fi
       - uses: actions/configure-pages@v5

@@ -1,3 +1,5 @@
+import { existsSync, mkdirSync, copyFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 // 한국관광공사 관광빅데이터(DataLab) 방문자수 — 집계 로직 (수집 스크립트·테스트 공유)
 // locgoRegnVisitrDDList 응답: signguCode(5자리), signguNm, touDivCd(1 현지인/2 외지인/3 외국인), touNum, baseYmd
 export const SIDO_BY_PREFIX = {
@@ -63,4 +65,15 @@ export function aggregateVisitors(items, months) {
   for (const v of Object.values(sido)) round(v);
   for (const v of Object.values(sgg)) round(v);
   return { nat, sido, sgg };
+}
+
+/**
+ * 수집 실패(업스트림 타임아웃 등) 시 마지막 성공본(data/visitors.json, 저장소 커밋)을
+ * 배포 폴더로 복원. 복원했으면 true. — 한 번의 실패로 사이트에서 방문자·포화도·성수기가 사라지지 않게.
+ */
+export function restoreSaved(savedPath, outPath) {
+  if (!existsSync(savedPath)) return false;
+  mkdirSync(dirname(outPath), { recursive: true });
+  copyFileSync(savedPath, outPath);
+  return true;
 }

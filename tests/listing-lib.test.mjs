@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   geocode, fetchBldg, pickBldgRecord, toPermitBldg, nearestSchoolM,
-  tradesNear, isEupMyeon, zonesFrom, fetchLanduse, eupMyeonFromText, normalizeUnit, fetchExpos, onbidNear, onbidAddress, fairPriceRange, fetchSeptic, sidoKey,
+  tradesNear, isEupMyeon, zonesFrom, fetchLanduse, eupMyeonFromText, normalizeUnit, fetchExpos, onbidNear, onbidAddress, onbidBidLabel, fairPriceRange, fetchSeptic, sidoKey,
 } from '../web/js/listing-lib.mjs';
 
 const geoResp = (over = {}) => ({
@@ -47,6 +47,22 @@ test('geocode: PARCEL 실패 시 ROAD로 재시도', async () => {
   });
   assert.deepEqual(types, ['PARCEL', 'ROAD']);
   assert.equal(g.sigunguCd, '44131');
+});
+
+test('geocode: 지번 입력(도로명 없음)을 도로명 검색이 엉뚱한 건물로 맞추면 버린다', async () => {
+  // 실측: '강릉시 강문동 286'(없는 지번) → ROAD가 '해안로 286 (강문동)'으로 퍼지 매칭
+  const types = [];
+  const g = await geocode('강릉시 강문동 286', 'KEY', async (url) => {
+    if (url.includes('request=search')) return { response: { status: 'NOT_FOUND' } };
+    const t = (url.match(/type=(\w+)/) || [])[1];
+    types.push(t);
+    if (t === 'PARCEL') return { response: { status: 'NOT_FOUND' } };
+    return { response: { status: 'OK',
+      refined: { text: '강원특별자치도 강릉시 해안로 286 (강문동)', structure: { level1: '강원특별자치도', level2: '강릉시', level4LC: '', level5: '286' } },
+      result: { point: { x: '128.91', y: '37.79' } } } };
+  });
+  assert.equal(g, null);
+  assert.deepEqual(types, ['PARCEL']);
 });
 
 test('geocode: 도로명 결과(법정동코드 없음)는 좌표로 역지오코딩해 지번·법정동코드 확보', async () => {
@@ -345,4 +361,19 @@ test('zonesFrom: 토지이용계획에서 국계법 용도지역만 추출', () 
     { name: '일반상업지역', rel: '접함' }, // 접함은 제외
   ];
   assert.deepEqual(zonesFrom(landuses), ['제2종일반주거지역']);
+});
+
+test('onbidAddress: 물건명 읍면동 오타는 수집 데이터의 읍면동(emd)으로 교정', () => {
+  // 실측: 온비드 물건명 '봉편면'(오타), emd 필드 '봉평면'
+  assert.equal(onbidAddress('강원특별자치도 평창군 봉편면 면온리 922 더화이트호텔 제5층', '봉평면'), '강원특별자치도 평창군 봉평면 면온리 922');
+  // 구가 있는 시(수원시 팔달구)는 손대지 않음
+  assert.equal(onbidAddress('경기도 수원시 팔달구 인계동 1-2 숙박시설', '인계동'), '경기도 수원시 팔달구 인계동 1-2');
+  assert.equal(onbidAddress('경상남도 진주시 상대동 192-6 제4층', '상대동'), '경상남도 진주시 상대동 192-6');
+});
+
+test('onbidBidLabel: 입찰 기간이 지난 물건은 마지막 입찰(종료)로 표기', () => {
+  const now = new Date('2026-12-01T12:00:00+09:00');
+  assert.equal(onbidBidLabel({ bidBegin: '2025-11-28 10:00', bidEnd: '2025-11-28 17:00' }, now), '마지막 입찰 2025-11-28 10:00 ~ 2025-11-28 17:00 (종료)');
+  assert.equal(onbidBidLabel({ bidBegin: '2026-12-03 10:00', bidEnd: '2026-12-05 17:00' }, now), '입찰 2026-12-03 10:00 ~ 2026-12-05 17:00');
+  assert.equal(onbidBidLabel({}, now), '입찰 ? ~ ?');
 });
