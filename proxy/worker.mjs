@@ -57,7 +57,22 @@ async function callHub(op, params, env, fetchImpl) {
   return { items, total: Number(data?.response?.body?.totalCount || items.length) };
 }
 
-export async function handleRequest(request, env, fetchImpl = fetch) {
+/**
+ * 건축HUB 게이트웨이는 간헐적으로 오류나 '0건'을 돌려줌(실측: 같은 지번 6회 중 1회 0건).
+ * 실제로 있는 대장을 '없음'으로 판정하지 않도록 오류·0건이면 최대 3회까지 재시도. 한도초과(quota)는 즉시 반환.
+ */
+async function callHubRetry(op, params, env, fetchImpl, { tries = 3, retryDelayMs = 400 } = {}) {
+  let r;
+  for (let i = 0; i < tries; i++) {
+    r = await callHub(op, params, env, fetchImpl).catch(() => ({ error: 'upstream', detail: 'network' }));
+    if (r.error === 'quota') return r;
+    if (!r.error && r.items.length) return r;
+    if (i < tries - 1 && retryDelayMs) await new Promise((res) => setTimeout(res, retryDelayMs * (i + 1)));
+  }
+  return r;
+}
+
+export async function handleRequest(request, env, fetchImpl = fetch, opts = {}) {
   const origin = request.headers.get('Origin');
   const allow = allowedOrigin(origin);
   if (allow === false) return json({ error: 'forbidden' }, 403, null);
@@ -75,12 +90,12 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
       params[k] = v;
     }
     if (url.pathname === '/bldg') {
-      const r = await callHub('getBrTitleInfo', params, env, fetchImpl);
+      const r = await callHubRetry('getBrTitleInfo', params, env, fetchImpl, opts);
       if (r.error) return json(r, 502, allow);
       return json({ items: r.items.map((i) => pick(i, BLDG_FIELDS)) }, 200, allow);
     }
     if (url.pathname === '/septic') {
-      const r = await callHub('getBrWclfInfo', params, env, fetchImpl);
+      const r = await callHubRetry('getBrWclfInfo', params, env, fetchImpl, opts);
       if (r.error) return json(r, 502, allow);
       return json({ items: r.items.map((i) => pick(i, SEPTIC_FIELDS)).map((i) => {
         if (String(i.etcMode || '').trim() === '') delete i.etcMode;

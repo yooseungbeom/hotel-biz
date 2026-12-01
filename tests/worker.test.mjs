@@ -81,6 +81,35 @@ test('worker: /septic은 오수정화시설(getBrWclfInfo) 처리방식·용량�
   assert.deepEqual(body.items, [{ modeCdNm: '접촉폭기방법', capaPsper: 120, capaLube: 0 }]);
 });
 
+test('worker: /bldg 업스트림이 일시적으로 빈 결과·오류를 주면 재시도', async () => {
+  let n = 0;
+  const fetchImpl = async () => {
+    n++;
+    if (n === 1) return new Response('<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>99</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>');
+    if (n === 2) return hubJson([]);
+    return hubJson([{ mainPurpsCdNm: '숙박시설', totArea: 628.97 }]);
+  };
+  const res = await handleRequest(req('/bldg?sigunguCd=47170&bjdongCd=32021&bun=0334&ji=0005'), ENV, fetchImpl, { retryDelayMs: 0 });
+  const body = await res.json();
+  assert.equal(n, 3);
+  assert.equal(body.items[0].totArea, 628.97);
+});
+
+test('worker: 재시도 후에도 0건이면 0건 그대로(무한 재시도 없음)', async () => {
+  let n = 0;
+  const res = await handleRequest(req('/bldg?sigunguCd=1&bjdongCd=1&bun=1&ji=1'), ENV, async () => { n++; return hubJson([]); }, { retryDelayMs: 0 });
+  assert.equal(n, 3);
+  assert.deepEqual((await res.json()).items, []);
+});
+
+test('worker: 한도초과(22)는 재시도하지 않고 바로 quota', async () => {
+  let n = 0;
+  const xml = '<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>22</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>';
+  const res = await handleRequest(req('/bldg?sigunguCd=1&bjdongCd=1&bun=1&ji=1'), ENV, async () => { n++; return new Response(xml); }, { retryDelayMs: 0 });
+  assert.equal(n, 1);
+  assert.equal((await res.json()).error, 'quota');
+});
+
 test('worker: Origin 헤더 없는 요청(스크립트·curl)은 403', async () => {
   const res = await handleRequest(req('/bldg?sigunguCd=44131&bjdongCd=10100&bun=0012&ji=0003', null), ENV, async () => hubJson([]));
   assert.equal(res.status, 403);

@@ -30,10 +30,61 @@ async function reverseParcel(x, y, key, jsonpImpl) {
   }
 }
 
-/** 주소 → 좌표+대장코드. 지번·도로명 모두 지원(도로명은 좌표로 지번 역조회). 실패 시 null(수동입력 폴백 신호) */
-export async function geocode(addr, key, jsonpImpl) {
+/** 시도명 → 비교용 키 ('인천광역시'·'인천' → '인천', 2026 통합 광주·전남 → '전남광주') */
+export function sidoKey(name) {
+  const s = String(name || '').trim();
+  if (!s) return null;
+  if (/^(충청북|충북)/.test(s)) return '충북';
+  if (/^(충청남|충남)/.test(s)) return '충남';
+  if (/^(전라북|전북)/.test(s)) return '전북';
+  if (/^(전라남|전남|광주)/.test(s)) return '전남광주';
+  if (/^(경상북|경북)/.test(s)) return '경북';
+  if (/^(경상남|경남)/.test(s)) return '경남';
+  return s.slice(0, 2);
+}
+// 시도 토큰: '인천광역시'·'경기도'·'전남광주통합특별시' 또는 짧은 이름 단독('인천') — '세종대로' 같은 도로명은 제외
+const SIDO_TOKEN = /^(?:[가-힣]+(?:특별시|광역시|특별자치시|특별자치도|통합특별시)|[가-힣]{2,4}도|서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)$/;
+
+/** 지번/도로명 지오코딩 1회 — 입력 시도와 다른 시도로 매칭되면 버림 */
+async function resolveOnce(addr, key, jsonpImpl, wantSido) {
   let r = await callGeocoder(addr, key, 'PARCEL', jsonpImpl);
   if (!r) r = await callGeocoder(addr, key, 'ROAD', jsonpImpl);
+  if (!r) return null;
+  if (wantSido && sidoKey(r.refined?.structure?.level1) !== wantSido) return null;
+  return r;
+}
+
+/** 브이월드 검색 API — 행정구역 개편 전 주소도 시군구를 빼면 새 주소로 찾아짐 */
+async function searchAddress(query, key, jsonpImpl) {
+  for (const category of ['parcel', 'road']) {
+    const url =
+      'https://api.vworld.kr/req/search?service=search&request=search&version=2.0&crs=EPSG:4326&size=10&page=1' +
+      `&type=address&category=${category}&format=json&errorformat=json&query=${encodeURIComponent(query)}&key=${key}`;
+    try {
+      const j = await jsonpImpl(url);
+      const items = j?.response?.status === 'OK' ? j.response.result?.items || [] : [];
+      if (items.length) return items;
+    } catch { /* 다음 분류 시도 */ }
+  }
+  return [];
+}
+
+/** 주소 → 좌표+대장코드. 지번·도로명 모두 지원(도로명은 좌표로 지번 역조회). 실패 시 null(수동입력 폴백 신호) */
+export async function geocode(addr, key, jsonpImpl) {
+  const tokens = String(addr || '').trim().split(/\s+/);
+  const wantSido = SIDO_TOKEN.test(tokens[0] || '') ? sidoKey(tokens[0]) : null;
+  let renamedFrom = null;
+  let r = await resolveOnce(addr, key, jsonpImpl, wantSido);
+  if (!r && wantSido && tokens.length >= 3) {
+    // 옛 시군구명(2026 개편 전 '인천 중구 중산동' 등) — 시군구를 빼고 검색해 같은 시도의 새 주소로
+    const items = await searchAddress([tokens[0], ...tokens.slice(2)].join(' '), key, jsonpImpl);
+    const hit = items.find((i) => sidoKey(String(i.address?.parcel || i.address?.road || '').split(/\s+/)[0]) === wantSido);
+    const newAddr = hit?.address?.parcel || hit?.address?.road;
+    if (newAddr) {
+      r = await resolveOnce(newAddr, key, jsonpImpl, wantSido);
+      if (r) renamedFrom = addr;
+    }
+  }
   if (!r) return null;
   let st = r.refined?.structure || {};
   let text = r.refined?.text || addr;
@@ -61,6 +112,7 @@ export async function geocode(addr, key, jsonpImpl) {
     pnu: `${lc}${san ? '2' : '1'}${bun}${ji}`,
     text,
     road,
+    renamedFrom,
     sido: st.level1 || '',
     sgg: st.level2 || '',
   };

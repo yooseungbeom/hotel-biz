@@ -159,6 +159,7 @@ async function analyze() {
   if (!addr) return;
   status('조회 중…');
   for (const id of ['listing-result', 'listing-bldg', 'listing-manual', 'listing-trades', 'listing-onbid-near', 'listing-loc']) $(id).hidden = true;
+  $('listing-addr-echo').textContent = ''; // 이전 검색 주소 잔상 제거
   $('listing-pick').hidden = true;
   $('expos-pick').hidden = true;
 
@@ -177,6 +178,7 @@ async function analyze() {
   $('listing-loc').hidden = false;
   ctx.eupMyeon = isEupMyeon(geo.text);
   $('listing-addr-echo').textContent = `· ${geo.road ? `${geo.road} → 지번 ` : ''}${geo.text}`;
+  if (geo.renamedFrom) status(`ℹ️ 입력 주소(${geo.renamedFrom})는 행정구역 개편 전 표기라, 같은 지번의 현재 주소(${geo.text})로 조회했습니다.`);
 
   // 병렬: 토지이용계획 / 건축물대장 / 학교
   const [landuses, bldgRes] = await Promise.all([
@@ -191,7 +193,7 @@ async function analyze() {
     if (z?.length) ctx.zones = z;
   }
   ctx.schoolDistM = nearestSchoolM(geo.lat, geo.lng, schools);
-  status('');
+  status(geo.renamedFrom ? `ℹ️ 입력 주소(${geo.renamedFrom})는 행정구역 개편 전 표기라, 같은 지번의 현재 주소(${geo.text})로 조회했습니다.` : '');
 
   if (!bldgRes || !bldgRes.records.length) {
     status('건축물대장을 찾지 못했습니다 — 매물 광고의 건물 정보를 직접 입력하세요.');

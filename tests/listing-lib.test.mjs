@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   geocode, fetchBldg, pickBldgRecord, toPermitBldg, nearestSchoolM,
-  tradesNear, isEupMyeon, zonesFrom, fetchLanduse, eupMyeonFromText, normalizeUnit, fetchExpos, onbidNear, onbidAddress, fairPriceRange, fetchSeptic,
+  tradesNear, isEupMyeon, zonesFrom, fetchLanduse, eupMyeonFromText, normalizeUnit, fetchExpos, onbidNear, onbidAddress, fairPriceRange, fetchSeptic, sidoKey,
 } from '../web/js/listing-lib.mjs';
 
 const geoResp = (over = {}) => ({
@@ -71,6 +71,59 @@ test('geocode: 도로명 결과(법정동코드 없음)는 좌표로 역지오�
   assert.equal(g.pnu, '4413110500100920011');
   assert.equal(g.road, '충청남도 천안시 동남구 큰시장길 42 (영성동)');
   assert.equal(g.text, '충청남도 천안시 동남구 영성동 92-11');
+});
+
+// 2026 행정구역 개편(인천 중구 영종 → 영종구 등) 대응 + 다른 시도 오매칭 차단
+const okParcel = (text, lc, l5, l1 = '인천광역시') => ({ response: { status: 'OK',
+  refined: { text, structure: { level1: l1, level2: text.split(' ')[1], level4LC: lc, level5: l5 } },
+  result: { point: { x: '126.4', y: '37.49' } } } });
+
+test('geocode: 입력 시도와 다른 시도로 매칭되면 버린다(대구 오매칭 방지)', async () => {
+  const g = await geocode('인천광역시 중구 중산동 1886-18', 'KEY', async (url) => {
+    if (url.includes('request=search')) return { response: { status: 'NOT_FOUND' } };
+    return okParcel('대구광역시 남구 대명동 1886-18', '2720010200', '1886-18', '대구광역시');
+  });
+  assert.equal(g, null);
+});
+
+test('geocode: 옛 시군구로 못 찾으면 시군구 빼고 검색해 개편된 새 주소로 조회', async () => {
+  const seen = [];
+  const g = await geocode('인천광역시 중구 중산동 1886-18', 'KEY', async (url) => {
+    seen.push(url);
+    const q = decodeURIComponent((url.match(/(?:address|query)=([^&]+)/) || [])[1] || '');
+    if (url.includes('request=search')) {
+      return q === '인천광역시 중산동 1886-18'
+        ? { response: { status: 'OK', result: { items: [{ address: { parcel: '인천광역시 영종구 중산동 1886-18', road: '인천광역시 영종구 자연대로 32' } }] } } }
+        : { response: { status: 'NOT_FOUND' } };
+    }
+    if (q === '인천광역시 영종구 중산동 1886-18' && url.includes('type=PARCEL')) return okParcel('인천광역시 영종구 중산동 1886-18', '2812010500', '1886-18');
+    return { response: { status: 'NOT_FOUND' } };
+  });
+  assert.ok(g, 'should resolve');
+  assert.equal(g.text, '인천광역시 영종구 중산동 1886-18');
+  assert.equal(g.renamedFrom, '인천광역시 중구 중산동 1886-18');
+  assert.equal(g.bun, '1886');
+  assert.equal(g.ji, '0018');
+});
+
+test('geocode: 검색 결과 중 다른 시도 항목은 고르지 않음', async () => {
+  const g = await geocode('인천광역시 중구 중산동 1886-18', 'KEY', async (url) => {
+    if (url.includes('request=search')) {
+      return { response: { status: 'OK', result: { items: [{ address: { parcel: '대구광역시 남구 대명동 1886-18' } }] } } };
+    }
+    return { response: { status: 'NOT_FOUND' } };
+  });
+  assert.equal(g, null);
+});
+
+test('sidoKey: 시도 표기 정규화(통합 광주·전남 포함)', () => {
+  assert.equal(sidoKey('인천광역시'), '인천');
+  assert.equal(sidoKey('인천'), '인천');
+  assert.equal(sidoKey('충청남도'), '충남');
+  assert.equal(sidoKey('광주광역시'), '전남광주');
+  assert.equal(sidoKey('전라남도'), '전남광주');
+  assert.equal(sidoKey('전남광주통합특별시'), '전남광주');
+  assert.equal(sidoKey('강원특별자치도'), '강원');
 });
 
 test('geocode: JSONP 타임아웃이면 null', async () => {
