@@ -8,7 +8,7 @@ import {
 } from './listing-lib.mjs';
 import { loadMapIndex, loadMapSido, loadIvs } from './data.mjs';
 import { quarterCompare, ivsBrief, ivsBriefHtml, ivsAboutHtml, IVS_SCOPE, korBrief, korBriefHtml, korPaid } from './ivs.mjs';
-import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts } from './permit.mjs';
+import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts, linkLaws, ordinanceFor, residentialDistance, ORD_SEARCH_RADIUS } from './permit.mjs';
 import { fmtEokManwon } from './format.mjs';
 import { openLocation } from './locmap.mjs';
 
@@ -88,7 +88,7 @@ function basisHtml(v) {
   const other = v.blockers.filter((b) => b.level !== v.verdict);
   const blockTexts = new Set(v.blockers.map((b) => b.text));
   const passes = v.reasons.filter((r) => !blockTexts.has(r));
-  const item = (b, cls) => `<li class="${cls}"><span class="cat">${esc(b.cat)}</span>${esc(b.text)}</li>`;
+  const item = (b, cls) => `<li class="${cls}"><span class="cat">${esc(b.cat)}</span>${linkLaws(esc(b.text))}</li>`;
   let html = '';
   if (main.length) {
     html += `<div class="basis-sec"><h4 class="${PILL[v.verdict]}">${MAIN_TITLE[v.verdict]}</h4><ul>${main.map((b) => item(b, PILL[v.verdict])).join('')}</ul></div>`;
@@ -97,13 +97,28 @@ function basisHtml(v) {
     html += `<div class="basis-sec"><h4>함께 따져볼 조건</h4><ul>${other.map((b) => item(b, PILL[b.level])).join('')}</ul></div>`;
   }
   if (passes.length) {
-    html += `<div class="basis-sec"><h4>확인된 사항</h4><ul>${passes.map((r) => `<li class="pass">${esc(r)}</li>`).join('')}</ul></div>`;
+    html += `<div class="basis-sec"><h4>확인된 사항</h4><ul>${passes.map((r) => `<li class="pass">${linkLaws(esc(r))}</li>`).join('')}</ul></div>`;
   }
-  html += `<div class="basis-sec"><h4>직접 확인할 항목</h4><ul class="checks">${v.checks.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>`;
+  html += `<div class="basis-sec"><h4>직접 확인할 항목</h4><ul class="checks">${v.checks.map((c) => `<li>${linkLaws(esc(c))}</li>`).join('')}</ul></div>`;
   return html;
 }
 
 let lastVerdicts = null;
+
+/** 상업지역 매물: 이격거리 조례가 있는 지역이면 브이월드 용도지역 도형으로 가장 가까운 주거지역 경계까지 거리 측정 */
+async function fetchResDist(geo, key, c) {
+  if (!c.zones.some((z) => /상업/.test(z))) return null;
+  const o = ordinanceFor(c.region, c.eupMyeon === true);
+  if (!o || o.none) return null;
+  const R = ORD_SEARCH_RADIUS(o);
+  const dLat = R / 110540, dLng = R / (111320 * Math.cos((geo.lat * Math.PI) / 180));
+  const box = `BOX(${geo.lng - dLng},${geo.lat - dLat},${geo.lng + dLng},${geo.lat + dLat})`;
+  const j = await jsonp(`https://api.vworld.kr/req/data?service=data&request=GetFeature&data=LT_C_UQ111&key=${key}&domain=${location.hostname}` +
+    `&geomFilter=${encodeURIComponent(box)}&size=1000&format=json&crs=EPSG:4326&columns=uname,ag_geom`, 10000);
+  if (j?.response?.status === 'ERROR') return null;
+  const feats = j?.response?.result?.featureCollection?.features || [];
+  return { ...residentialDistance(geo.lng, geo.lat, feats), radius: R };
+}
 
 function judgeAndRender(bldg, unitArea, unitUse = null) {
   ctx.lastJudge = { bldg, unitArea, unitUse };
@@ -111,6 +126,7 @@ function judgeAndRender(bldg, unitArea, unitUse = null) {
     zones: ctx.zones, landuses: ctx.landuses, schoolDistM: ctx.schoolDistM,
     nearSchool: ctx.nearSchool, kinderIncluded: !!schools?.some((s) => s.kind === 'kinder'),
     bldg, unitArea, unitUse, isEupMyeon: ctx.eupMyeon, septic: ctx.septic,
+    region: ctx.region, resDist: ctx.resDist,
   });
   renderVerdicts(filterVerdicts(lastVerdicts, $('listing-biz').value));
 }
@@ -444,6 +460,8 @@ async function analyze() {
   }
   ctx.nearSchool = nearestSchool(geo.lat, geo.lng, schools);
   ctx.schoolDistM = ctx.nearSchool?.distM ?? null;
+  ctx.region = { sido: geo.sido || '', sgg: geo.sgg || '' };
+  ctx.resDist = await fetchResDist(geo, key, ctx).catch(() => null);
   status(geo.renamedFrom ? `ℹ️ 입력 주소(${geo.renamedFrom})는 행정구역 개편 전 표기라, 같은 지번의 현재 주소(${geo.text})로 조회했습니다.` : '');
 
   if (!bldgRes || !bldgRes.records.length) {

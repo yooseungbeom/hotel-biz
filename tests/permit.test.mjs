@@ -385,3 +385,113 @@ test('permit: 유치원 반영 데이터에서 300m 밖이면 "유치원 미반�
   assert.ok(v.reasons.some((r) => r.includes('초중고·유치원 300m 밖')));
   assert.ok(!v.reasons.some((r) => r.includes('유치원 미반영')));
 });
+
+test('linkLaws: 법령 인용을 국가법령정보센터 링크로 감싼다(이스케이프된 문자열 입력)', async () => {
+  const { linkLaws } = await import('../web/js/permit.mjs');
+  const h = linkLaws('준공업지역: 조건부 (국토계획법 시행령 별표14 제2호아목) · 교육환경법 제9조 · 공중위생관리법 제3조의2');
+  assert.equal((h.match(/<a /g) || []).length, 3);
+  assert.ok(h.includes('href="https://www.law.go.kr/'));
+  assert.ok(h.includes('target="_blank"') && h.includes('rel="noopener"'));
+  assert.ok(decodeURI(h).includes('국토의계획및이용에관한법률시행령'));
+  assert.ok(decodeURI(h).includes('교육환경보호에관한법률'));
+  assert.ok(h.includes('>국토계획법 시행령 별표14</a>'));
+  // 인용이 없으면 그대로
+  assert.equal(linkLaws('주택 52㎡ — 요건 충족'), '주택 52㎡ — 요건 충족');
+});
+
+test('judgePermits: 용도지역 근거에 법령 이름이 명시된다(링크 대상)', () => {
+  const r = judgePermits({ zones: ['준공업지역'], landuses: [], schoolDistM: 1000, bldg: { mainUse: '일반숙박시설', totArea: 500 } });
+  const motel = r.find((v) => v.biz === 'motel');
+  assert.ok(motel.reasons.some((t) => t.includes('국토계획법 시행령 별표14')));
+});
+
+// ── 조례 이격거리·농촌 고시 ──
+test('ordinanceFor: 시도·시 조례 매칭 (구별 차등 포함)', async () => {
+  const { ordinanceFor } = await import('../web/js/permit.mjs');
+  assert.equal(ordinanceFor({ sido: '서울특별시', sgg: '마포구' }).name, '서울특별시 도시계획 조례');
+  assert.equal(ordinanceFor({ sido: '서울특별시', sgg: '마포구' }).general.hard, 50);
+  assert.equal(ordinanceFor({ sido: '경기도', sgg: '성남시 분당구' }).general.m, 400);
+  assert.equal(ordinanceFor({ sido: '경기도', sgg: '성남시 중원구' }).general.m, 150);
+  assert.equal(ordinanceFor({ sido: '경상남도', sgg: '창원시 마산합포구' }).general.hard, 50);
+  assert.equal(ordinanceFor({ sido: '경기도', sgg: '파주시' }), null);
+});
+
+test('residentialDistance: 점-다각형 거리(m), 안쪽이면 0, 준주거 제외 거리 별도', async () => {
+  const { residentialDistance } = await import('../web/js/permit.mjs');
+  // 경도 0.001° ≈ 88m(위도 37.5), 위도 0.001° ≈ 111m
+  const sq = (x0, y0, x1, y1) => ({ type: 'Polygon', coordinates: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]] });
+  const feats = [
+    { properties: { uname: '제2종일반주거지역' }, geometry: sq(127.002, 37.5, 127.003, 37.501) },
+    { properties: { uname: '준주거지역' }, geometry: { type: 'MultiPolygon', coordinates: [sq(127.0005, 37.5, 127.001, 37.501).coordinates] } },
+    { properties: { uname: '일반상업지역' }, geometry: sq(126.999, 37.5, 127.0005, 37.501) },
+  ];
+  const d = residentialDistance(127.0, 37.5005, feats);
+  assert.ok(Math.abs(d.all - 44) < 2, `all ${d.all}`); // 준주거까지 0.0005°
+  assert.ok(Math.abs(d.core - 177) < 3, `core ${d.core}`); // 2종일반까지 0.002°
+  assert.equal(residentialDistance(127.0025, 37.5005, feats).all, 0);
+  assert.equal(residentialDistance(127.0, 37.5005, []).all, Infinity);
+});
+
+const comBldg = { mainUse: '일반숙박시설', totArea: 900, violation: false, isCollective: false };
+const comInput = (resAll, extra = {}) => ({
+  zones: ['일반상업지역'], landuses: [], schoolDistM: 1000, bldg: comBldg,
+  region: { sido: '서울특별시', sgg: '마포구' }, resDist: { all: resAll, core: resAll, radius: 330 }, ...extra,
+});
+
+test('judgePermits: 서울 일반상업 — 주거지역 250m 밖이면 모텔 가능(조례 200m + 여유 30m)', () => {
+  const m = by(judgePermits(comInput(250)), 'motel');
+  assert.equal(m.verdict, 'ok');
+  assert.ok(m.reasons.some((t) => t.includes('서울특별시 도시계획 조례') && t.includes('250m')));
+});
+test('judgePermits: 서울 일반상업 — 주거지역 10m(50m−여유 30m 이내)면 모텔 불가', () => {
+  assert.equal(by(judgePermits(comInput(10, { bldg: { mainUse: '제2종근린생활시설', totArea: 900 } })), 'motel').verdict, 'no');
+  assert.equal(by(judgePermits(comInput(10)), 'motel').verdict, 'cond'); // 기존 숙박시설은 영업 승계 경로
+});
+test('judgePermits: 서울 일반상업 — 주거지역 120m(심의 구간)이면 조건부 + 거리 표기', () => {
+  const m = by(judgePermits(comInput(120)), 'motel');
+  assert.equal(m.verdict, 'cond');
+  assert.ok(m.blockers.some((b) => b.text.includes('120m')));
+});
+test('judgePermits: 서울 유통상업은 숙박시설 전부 불허(조례 별표11)', () => {
+  const r = judgePermits(comInput(500, { zones: ['유통상업지역'], bldg: { mainUse: '판매시설', totArea: 900 } }));
+  assert.equal(by(r, 'hostel').verdict, 'no');
+  assert.equal(by(r, 'motel').verdict, 'no');
+});
+test('judgePermits: 거리 측정 없거나 조례 미수록 지역은 종전대로 조건부', () => {
+  assert.equal(by(judgePermits(comInput(250, { resDist: null })), 'motel').verdict, 'cond');
+  assert.equal(by(judgePermits(comInput(250, { region: { sido: '경기도', sgg: '파주시' } })), 'motel').verdict, 'cond');
+});
+test('judgePermits: 확인 미완 조례(광주 등)는 멀어도 가능으로 올리지 않음', () => {
+  const m = by(judgePermits(comInput(900, { region: { sido: '광주광역시', sgg: '동구' } })), 'motel');
+  assert.equal(m.verdict, 'cond');
+});
+
+test('ruralStatus: 농촌 고시 제1·2호와 준농어촌', async () => {
+  const { ruralStatus } = await import('../web/js/permit.mjs');
+  const rs = (sido, sgg, zones, landuses = [], isEupMyeon = false) => ruralStatus({ region: { sido, sgg }, zones, landuses, isEupMyeon }).s;
+  assert.equal(rs('충청남도', '천안시 동남구', ['자연녹지지역'], [], true), 'rural'); // 읍·면
+  assert.equal(rs('충청남도', '천안시 동남구', ['자연녹지지역']), 'rural'); // 일반 시 동 지역 녹지 — 고시 1호
+  assert.equal(rs('경기도', '고양시 덕양구', ['계획관리지역']), 'rural'); // 수도권 시도 1호 해당
+  assert.equal(rs('부산광역시', '해운대구', ['자연녹지지역']), 'not'); // 자치구 자연녹지는 2호 제외
+  assert.equal(rs('부산광역시', '기장군', ['생산녹지지역'], [], true), 'rural');
+  assert.equal(rs('대구광역시', '수성구', ['보전녹지지역']), 'rural'); // 2호
+  assert.equal(rs('서울특별시', '강서구', ['보전녹지지역']), 'not'); // 수도권 자치구 제외
+  assert.equal(rs('부산광역시', '강서구', ['자연녹지지역'], [{ name: '개발제한구역', rel: '포함' }]), 'quasi');
+  assert.equal(rs('서울특별시', '강서구', ['자연녹지지역'], [{ name: '개발제한구역', rel: '포함' }]), 'not'); // 특별시는 준농어촌 아님
+  assert.equal(rs('충청남도', '천안시 서북구', ['일반상업지역']), 'not');
+  assert.equal(rs('대전광역시', '유성구', ['제1종일반주거지역']), 'maybe'); // 고시 3호(GB 해제 집단취락) 가능성
+  assert.equal(rs('세종특별자치시', '세종특별자치시', ['자연녹지지역']), 'maybe');
+});
+
+test('judgePermits: 일반 시 동 지역 녹지의 도시민박은 고시 농촌지역이라 불가', () => {
+  const r = judgePermits({ zones: ['자연녹지지역'], landuses: [], schoolDistM: 1000, isEupMyeon: false,
+    region: { sido: '충청남도', sgg: '천안시 동남구' }, bldg: { mainUse: '단독주택', totArea: 120, isCollective: false } });
+  assert.equal(by(r, 'urbanstay').verdict, 'no');
+  assert.equal(by(r, 'ruralstay').verdict, 'cond');
+});
+test('judgePermits: 부산 자치구 자연녹지(개발제한구역 아님)는 농촌 아님 — 도시민박 가능, 농어촌민박 불가', () => {
+  const r = judgePermits({ zones: ['자연녹지지역'], landuses: [], schoolDistM: 1000, isEupMyeon: false,
+    region: { sido: '부산광역시', sgg: '해운대구' }, bldg: { mainUse: '단독주택', totArea: 120, isCollective: false } });
+  assert.equal(by(r, 'urbanstay').verdict, 'ok');
+  assert.equal(by(r, 'ruralstay').verdict, 'no');
+});
