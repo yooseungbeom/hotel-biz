@@ -27,16 +27,28 @@ test('zoneRule: 준주거 — 숙박시설 전부 불가, 생활숙박만 이격
   assert.deepEqual(zoneRule('준주거지역'), { general: 'no', living: 'cond', tourist: 'no' });
 });
 
-test('zoneRule: 유통상업 — 일반·생활숙박은 주거지역 이격 조건부, 관광숙박은 금지 목록에 없음(별표11)', () => {
-  assert.deepEqual(zoneRule('유통상업지역'), { general: 'cond', living: 'cond', tourist: 'ok' });
+test('zoneRule: 유통상업 — 일반·생활숙박은 이격 조건부, 그 밖의 숙박(관광숙박)도 조례로 금지 가능(별표11 제2호아목)', () => {
+  assert.deepEqual(zoneRule('유통상업지역'), { general: 'cond', living: 'cond', tourist: 'cond' });
 });
 
-test('zoneRule: 준공업 — 숙박시설 불가(별표14)', () => {
-  assert.deepEqual(zoneRule('준공업지역'), { general: 'no', living: 'no', tourist: 'no' });
+test('zoneRule: 근린상업 — 관광숙박은 금지·조례 목록 어디에도 없어 ok(별표10)', () => {
+  assert.deepEqual(zoneRule('근린상업지역'), { general: 'cond', living: 'cond', tourist: 'ok' });
 });
 
-test('zoneRule: 자연녹지 — 관광숙박만 관광지 조례 cond', () => {
-  assert.deepEqual(zoneRule('자연녹지지역'), { general: 'no', living: 'no', tourist: 'cond' });
+test('zoneRule: 준공업 — 숙박시설은 조례로 금지할 수 있는 항목(별표14 제2호아목) → 전부 cond', () => {
+  assert.deepEqual(zoneRule('준공업지역'), { general: 'cond', living: 'cond', tourist: 'cond' });
+});
+
+test('zoneRule: 자연녹지 — 숙박시설 전부 관광지·관광단지 안에서만 조례 허용(별표17 제2호자목)', () => {
+  assert.deepEqual(zoneRule('자연녹지지역'), { general: 'cond', living: 'cond', tourist: 'cond' });
+  const r = ZONE_RULES.find((x) => x.re.test('자연녹지지역'));
+  assert.ok(r.note.includes('관광지'));
+});
+
+test('zoneRule: 전용공업·일반공업·생산녹지는 숙박 불가', () => {
+  for (const z of ['전용공업지역', '일반공업지역', '생산녹지지역']) {
+    assert.deepEqual(zoneRule(z), { general: 'no', living: 'no', tourist: 'no' }, z);
+  }
 });
 
 test('zoneRule: 계획관리 — 숙박 전부 조례 cond', () => {
@@ -144,6 +156,39 @@ test('permit: 선택한 호의 용도가 근생이면 주상복합이라도 urba
 test('permit: 표제부가 근생이어도 선택 호가 주택이면 urbanstay 판정 진행', () => {
   const input = { ...base, zones: ['일반상업지역'], bldg: { ...officeBldg, isCollective: true }, unitArea: 80, unitUse: '다세대주택' };
   assert.equal(by(judgePermits(input), 'urbanstay').verdict, 'ok');
+});
+
+test('permit: 읍·면 지역 주택은 도시민박 불가 — 도시지역 중 농어촌지역 제외(관광진흥법 시행령 제2조제1항제3호바목)', () => {
+  const v = by(judgePermits({ ...base, zones: ['제2종일반주거지역'], bldg: houseBldg, isEupMyeon: true }), 'urbanstay');
+  assert.equal(v.verdict, 'no');
+  assert.deepEqual(causes(v), ['지역 요건']);
+  assert.ok(v.blockers[0].text.includes('농어촌'));
+});
+
+test('permit: 동 지역 녹지지역 주택은 도시민박 cond — 농촌 고시 지역이면 제외', () => {
+  const v = by(judgePermits({ ...base, zones: ['자연녹지지역'], bldg: houseBldg, isEupMyeon: false }), 'urbanstay');
+  assert.equal(v.verdict, 'cond');
+});
+
+test('permit: 다중주택·기숙사는 도시민박 대상 주택이 아님(단독·다가구·아파트·연립·다세대만)', () => {
+  for (const use of ['다중주택', '기숙사']) {
+    const v = by(judgePermits({ ...base, zones: ['제2종일반주거지역'], bldg: { ...houseBldg, mainUse: use } }), 'urbanstay');
+    assert.equal(v.verdict, 'no', use);
+  }
+});
+
+test('permit: 개발제한구역 — 숙박시설 신축·용도변경 불가(개발제한구역법 시행령 별표1에 없음)', () => {
+  const gb = [{ name: '개발제한구역', rel: '포함' }];
+  const v = by(judgePermits({ ...base, zones: ['자연녹지지역'], landuses: gb, bldg: officeBldg }), 'motel');
+  assert.equal(v.verdict, 'no');
+  assert.ok(causes(v).includes('개발제한구역'));
+  const legacy = by(judgePermits({ ...base, zones: ['자연녹지지역'], landuses: gb, bldg: lodgingBldg }), 'hostel');
+  assert.notEqual(legacy.verdict, 'no'); // 적법한 기존 숙박시설은 승계 가능성
+});
+
+test('permit: 개발제한구역 \'접함\'은 반영하지 않음', () => {
+  const v = by(judgePermits({ ...base, landuses: [{ name: '개발제한구역', rel: '접함' }] }), 'hostel');
+  assert.equal(v.verdict, 'ok');
 });
 
 test('permit: 용도지역을 모르면 urbanstay는 ok로 단정하지 않음', () => {
@@ -260,11 +305,24 @@ test('checks: 숙박업은 소방 완비증명·정화조 포함', () => {
   assert.ok(v.checks.some((c) => c.includes('정화조')));
 });
 
-test('checks: 호스텔은 등록기준(욕실·외국어 안내), 민박은 실거주', () => {
+test('checks: 호스텔은 등록기준(공용 가능 편의시설·문화정보 교류시설), 민박은 실거주', () => {
   const all = judgePermits({ ...base, bldg: houseBldg, isEupMyeon: true });
-  assert.ok(by(all, 'hostel').checks.some((c) => c.includes('외국어')));
+  assert.ok(by(all, 'hostel').checks.some((c) => c.includes('문화·정보 교류시설')));
+  assert.ok(by(all, 'hostel').checks.some((c) => c.includes('취사장')));
   assert.ok(by(all, 'urbanstay').checks.some((c) => c.includes('실거주')));
   assert.ok(by(all, 'ruralstay').checks.some((c) => c.includes('실거주')));
+});
+
+test('checks: 도시민박은 2026.8.4. 개정 등록기준(일산화탄소 경보기·요금표 게시) 반영', () => {
+  const v = by(judgePermits({ ...base, zones: ['제2종일반주거지역'], bldg: houseBldg }), 'urbanstay');
+  assert.ok(v.checks.some((c) => c.includes('일산화탄소')));
+  assert.ok(v.checks.some((c) => c.includes('요금표')));
+});
+
+test('checks: 농어촌민박은 소유·6개월 거주 요건(농어촌정비법 제86조제2항)', () => {
+  const v = by(judgePermits({ ...base, bldg: houseBldg, isEupMyeon: true }), 'ruralstay');
+  assert.ok(v.checks.some((c) => c.includes('6개월')));
+  assert.ok(v.checks.some((c) => c.includes('소유')));
 });
 
 test('checks: 공공하수도 연결 건물이면 정화조 확인 항목 대신 확인된 사항으로', () => {

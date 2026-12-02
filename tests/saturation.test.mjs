@@ -58,3 +58,24 @@ test('judge: 포화도 백분위 → 신호', () => {
 test('SAT_MIN 상수 노출', () => {
   assert.ok(SAT_MIN.rooms > 0 && SAT_MIN.places > 0);
 });
+
+test('buildSaturation: 객실 수 신고율(cov) 기록 — 신고율 70% 미만은 백분위에서 빼고 pct 없음', () => {
+  const regions = ['천안시 서북구', '공주시', '보령시', '아산시', '서산시', '논산시', '당진시', '홍성군', '예산군', '태안군', '부여군'];
+  const records = regions.flatMap((s) => makeRecords(s, 10, 10)); // 모두 신고율 100%
+  // 서천군: 10곳 중 2곳만 객실 수 신고 → 객실 20실로 잡혀 수요가 부풀려짐
+  records.push(...makeRecords('서천군', 10, 2), ...makeRecords('서천군', null, 8));
+  const sgg = Object.fromEntries([...regions, '서천군'].map((s, i) => [`충남|${s}`, node(1000 * (i + 1))]));
+  const { bySgg, poolSize } = buildSaturation(records, { months, sgg }, null);
+  assert.equal(bySgg['충남|서천군'].cov, 0.2);
+  assert.equal(bySgg['충남|서천군'].pct ?? null, null);
+  assert.equal(bySgg['충남|공주시'].cov, 1);
+  assert.equal(poolSize, regions.length);
+});
+
+test('judge: 포화도 신고율 낮음 → 판정 보류 + 사유', () => {
+  const r = judge({ sat: { vpr: 900, pct: null, cov: 0.2 } });
+  const s = r.signals.find((x) => x.id === 'sat');
+  assert.equal(s.level, null);
+  assert.ok(s.desc.includes('20%'));
+  assert.ok(s.desc.includes('보류'));
+});

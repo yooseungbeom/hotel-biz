@@ -2,7 +2,7 @@ import { loadCore, loadDong, loadVisitors, loadSaturation, loadInbound, loadIvs,
 import { shortSidoKey, ivsBrief, ivsBriefHtml, quarterCompare, ivsAboutHtml, IVS_SCOPE, korPaid, korBrief, korBriefHtml } from './ivs.mjs';
 import { groupedBars, hBars, lineChart } from './charts.mjs';
 import { fmtInt, fmtPct, ymKo, CATS, catLabel, scopeNote, selectedLevel } from './format.mjs';
-import { judge } from './signals.mjs';
+import { judge, quantile, rankOf, TH, BAND } from './signals.mjs';
 import { openPlaceList } from './placelist.mjs';
 import { roomsDistribution, seasonIndex } from './insights.mjs';
 
@@ -157,7 +157,7 @@ function renderKorRegion() {
   setFixed('kor-r-fixed', nat ? null : scopeNote(selectedLevel(state), 'sido', key));
   const p = korPaid(node, K.types);
   const pick = (t) => p.items.find((x) => x.type === t)?.pct ?? 0;
-  const yoyCls = node.yoy == null ? '' : node.yoy > 3 ? 'signal-good' : node.yoy < -5 ? 'signal-bad' : '';
+  const yoyCls = node.yoy == null ? '' : node.yoy > 3 ? 'signal-good' : node.yoy < 0 ? 'signal-bad' : ''; // 단위 %
   document.getElementById('kor-r-tiles').innerHTML = [
     { label: `🧳 내국인 숙박량 (${K.year})`, value: fmtMan(node.total), sub: `${label} 방문 국내 숙박여행` },
     { label: '📊 전년 대비', value: node.yoy == null ? '–' : `${node.yoy > 0 ? '+' : ''}${node.yoy}%`, sub: '숙박량(박) 증감', cls: yoyCls },
@@ -367,6 +367,55 @@ function demandMetrics(node) {
   };
 }
 
+// ── 신호등 순위 판정용 전국 시군구 분포 ──────────────────────
+// '수원시'(시 전체)와 '수원시 장안구'(구)가 함께 있으면 시 전체 행은 중복이라 뺀다
+const leafKeys = (obj) => {
+  const ks = Object.keys(obj || {});
+  return ks.filter((k) => !ks.some((o) => o !== k && o.startsWith(`${k} `)));
+};
+const MIN_OPEN_FOR_DIST = 10; // 영업 10곳 미만 시군구는 비율이 크게 흔들려 분포에서 제외
+let supplyDistCache = { key: null, dist: null };
+function supplyDist(cats) {
+  const key = [...cats].sort().join(',');
+  if (supplyDistCache.key === key) return supplyDistCache.dist;
+  const closure = [], survival = [], supply = [];
+  for (const k of leafKeys(regionsData?.sgg)) {
+    const m = supplyMetrics(regionsData.sgg[k], cats);
+    if (m.open < MIN_OPEN_FOR_DIST) continue;
+    if (m.closureRate != null) closure.push(m.closureRate);
+    if (m.survival != null && m.survN >= TH.survival.minN) survival.push(m.survival);
+    supply.push((m.opens3 - m.closes3) / m.open);
+  }
+  supplyDistCache = { key, dist: { closure, survival, supply } };
+  return supplyDistCache.dist;
+}
+let outDistCache = null;
+function outDist() {
+  if (outDistCache || !visitorsData) return outDistCache;
+  const out = [];
+  for (const k of leafKeys(visitorsData.sgg)) {
+    const d = demandMetrics(visitorsData.sgg[k]);
+    if (d?.outRatio != null) out.push(d.outRatio);
+  }
+  outDistCache = out;
+  return out;
+}
+
+/** 판정 기준 펼침에 현재 데이터로 계산한 실제 기준값 표시 */
+function renderCutoffs(dist) {
+  const el = document.getElementById('sig-cutoffs');
+  if (!el) return;
+  const p = (v) => (v == null ? '–' : `${(v * 100).toFixed(1)}%`);
+  const sp = (v) => (v == null ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`);
+  const q = (a, x) => quantile(a, x);
+  const rows = [];
+  if (dist.closure?.length) rows.push(`폐업률 좋음 ≤ ${p(q(dist.closure, 1 - BAND.good))} · 위험 ≥ ${p(q(dist.closure, 1 - BAND.bad))} (시군구 ${dist.closure.length}곳)`);
+  if (dist.survival?.length) rows.push(`5년 생존율 좋음 ≥ ${p(q(dist.survival, BAND.good))} · 위험 ≤ ${p(q(dist.survival, BAND.bad))} (${dist.survival.length}곳)`);
+  if (dist.supply?.length) rows.push(`공급 급증 주의 ≥ ${sp(q(dist.supply, BAND.boom))} (${dist.supply.length}곳)`);
+  if (dist.out?.length) rows.push(`외지인·외국인 비중 좋음 ≥ ${p(q(dist.out, BAND.good))} · 위험 ≤ ${p(q(dist.out, BAND.bad))} (${dist.out.length}곳)`);
+  el.innerHTML = rows.length ? `현재 데이터 기준값(선택한 업종 기준): ${rows.join(' / ')}` : '';
+}
+
 const LV_LABEL = { good: '좋음', warn: '주의', bad: '위험' };
 const SIG_ICON = { closure: '🏚️', survival: '🕐', supply: '📈', demand: '🧍', out: '🧳', frgn: '✈️', sat: '🚦' };
 
@@ -379,6 +428,8 @@ function renderSignals(agg, cats) {
   const sup = supplyMetrics(agg, cats);
   const vf = visitorsFor();
   const dem = vf?.node ? demandMetrics(vf.node) : null;
+  const dist = { ...supplyDist(cats), out: outDist() };
+  renderCutoffs(dist);
   const res = judge({
     closureRate: sup.closureRate,
     survival: sup.survival,
@@ -389,7 +440,7 @@ function renderSignals(agg, cats) {
     frgnRatio: dem?.frgnRatio ?? null,
     frgnYoy: dem?.frgnYoy ?? null,
     sat: saturationFor(),
-  });
+  }, dist);
   box.innerHTML =
     `<div class="signal-head ${res.overall || ''}"><span class="signal-lamp ${res.overall || ''}"></span><span class="verdict">${res.label}</span>` +
     (dem && vf ? `<span class="hint">수요: ${vf.scope} 기준</span>` : '') +
@@ -442,7 +493,7 @@ function renderInbound(d) {
     {
       label: '📈 전년 동월 대비',
       value: d.yoy == null ? '–' : `${d.yoy >= 0 ? '+' : ''}${(d.yoy * 100).toFixed(1)}%`,
-      cls: d.yoy == null ? '' : d.yoy > 0.03 ? 'signal-good' : d.yoy < -0.05 ? 'signal-bad' : '',
+      cls: d.yoy == null ? '' : d.yoy > TH.demandYoY.good ? 'signal-good' : d.yoy < 0 ? 'signal-bad' : '',
       sub: '전국 추세',
     },
     { label: '🧮 최근 12개월 합', value: fmtPeople(sum12), sub: `${n12}개월 자료` },
@@ -496,7 +547,7 @@ function renderVisitors() {
   const dem = demandMetrics(vf.node);
   if (!dem) { tiles.innerHTML = ''; return; }
   const yoyTxt = dem.yoy == null ? '–' : `${dem.yoy >= 0 ? '+' : ''}${(dem.yoy * 100).toFixed(1)}%`;
-  const yoyCls = dem.yoy == null ? '' : dem.yoy > 0.03 ? 'signal-good' : dem.yoy < -0.05 ? 'signal-bad' : '';
+  const yoyCls = dem.yoy == null ? '' : dem.yoy > TH.demandYoY.good ? 'signal-good' : dem.yoy < 0 ? 'signal-bad' : '';
   tiles.innerHTML = [
     `<div class="tile"><div class="label">👥 최근 12개월 방문자</div><div class="value">${fmtPeople(dem.last12)}<span class="unit">명</span></div><div class="sub">현지인+외지인+외국인</div></div>`,
     `<div class="tile ${yoyCls}"><div class="label">📊 전년 대비</div><div class="value">${yoyTxt}</div><div class="sub">직전 12개월과 비교</div></div>`,
@@ -511,6 +562,12 @@ function renderTiles(agg, cats) {
     return;
   }
   const { open, closed5, closureRate, survival, survN: sn } = supplyMetrics(agg, cats);
+  // 신호등과 같은 기준: 전국 시군구 분포 대비 상위 30% 좋음 / 하위 30% 위험
+  const sd = supplyDist(cats);
+  const bandCls = (g) => (g == null ? '' : g >= BAND.good ? 'signal-good' : g <= BAND.bad ? 'signal-bad' : '');
+  const closureR = rankOf(sd.closure, closureRate);
+  const closureG = closureR == null ? null : 1 - closureR;
+  const survivalG = survival == null || sn < TH.survival.minN ? null : rankOf(sd.survival, survival);
   const closedAll = sumBy(agg.closed, cats);
   const roomsSum = sumBy(agg.roomsSum, cats);
   const roomsN = sumBy(agg.roomsN, cats);
@@ -521,12 +578,12 @@ function renderTiles(agg, cats) {
     {
       label: '📉 최근 5년 폐업률', value: fmtPct(closureRate),
       sub: `5년간 ${fmtInt(closed5)}곳 폐업`,
-      cls: closureRate == null ? '' : closureRate > 0.25 ? 'signal-bad' : closureRate < 0.12 ? 'signal-good' : '',
+      cls: bandCls(closureG),
     },
     {
       label: '💪 개업 후 5년 생존율', value: fmtPct(survival),
       sub: `코호트 ${fmtInt(sn)}곳 기준`,
-      cls: survival == null ? '' : survival > 0.75 ? 'signal-good' : survival < 0.55 ? 'signal-bad' : '',
+      cls: bandCls(survivalG),
     },
     { label: '🛏️ 평균 객실 수', value: avgRooms == null ? '–' : avgRooms.toFixed(1), sub: `객실 수 기재 ${fmtInt(roomsN)}곳` },
   ];

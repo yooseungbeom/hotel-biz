@@ -23,7 +23,8 @@ for (const s of Object.keys(index.sidos)) {
   sets[s] = { idx: Object.fromEntries(j.fields.map((f, i) => [f, i])), rows: j.rows };
 }
 add(checkRegionsVsPoints(regions, sets, meta));
-add(checkSurvival(regions, sets));
+// 집계는 수집 시각 기준 5년 컷오프 — 오늘 날짜로 다시 자르면 하루만 지나도 어긋남
+add(checkSurvival(regions, sets, meta.generated ? new Date(meta.generated) : new Date()));
 add({ name: '도시민박(urban) 분류 존재', ok: (regions.nat.open.urban || 0) > 0, detail: `영업 중 ${regions.nat.open.urban || 0}곳` });
 
 // 2) 반경 집계 카드 = 전수 계산 (도심·경계·농촌 지점)
