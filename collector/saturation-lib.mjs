@@ -26,6 +26,28 @@ export function roomsByArea(records) {
     return { lo, hi, n: xs.length, rooms: xs.length >= AREA_MIN_N ? xs[(xs.length - 1) >> 1] : null };
   });
 }
+// 보류 시군구의 범위 판정: 객실 수 미신고 업소를 '최소 1실(영업 중이면 객실이 있음)'~'같은 유형 전국 신고 객실 상위 5%(p95)'로
+// 양 끝을 넣어 계산한다. 양 끝의 전국 백분위가 같은 판정 구간이면 추정값 없이도 판정이 확정된다.
+// (2026-12-03 실측 p95: 도시민박 4실·숙박업 60실·관광숙박 262실·농어촌민박 6실·한옥 7실)
+export const CAP_P = 0.95;
+export const CAP_MIN_N = 20;
+
+/** 유형(svc)별 신고 객실 p95 {svc: {n, p95}} — 표본 CAP_MIN_N 미만 유형은 빠짐(상한 모름) */
+export function roomCaps(records) {
+  const by = {};
+  for (const r of records) {
+    if (r.status !== 'open' || !(r.rooms > 0)) continue;
+    (by[r.svc ?? '?'] ??= []).push(r.rooms);
+  }
+  const out = {};
+  for (const [k, xs] of Object.entries(by)) {
+    if (xs.length < CAP_MIN_N) continue;
+    xs.sort((a, b) => a - b);
+    out[k] = { n: xs.length, p95: xs[Math.floor((xs.length - 1) * CAP_P)] };
+  }
+  return out;
+}
+
 const estRooms = (table, r) => {
   if (r.svc !== 'foreign' || !(r.area > 0)) return null;
   return table.find((b) => r.area >= b.lo && r.area < b.hi)?.rooms ?? null;
@@ -47,15 +69,17 @@ export function buildSaturation(records, visitors, stay = null) {
   for (const r of records) {
     if (r.status !== 'open' || !r.sido || !r.sgg) continue; // normalize.mjs의 상태 코드
     const key = `${r.sido}|${r.sgg}`;
-    const s = (supply[key] ??= { rooms: 0, n: 0, nRooms: 0, roomsEst: 0, nEst: 0 });
+    const s = (supply[key] ??= { rooms: 0, n: 0, nRooms: 0, roomsEst: 0, nEst: 0, roomsObs: 0, unk: {} });
     s.n += 1;
-    if (Number.isFinite(r.rooms) && r.rooms > 0) { s.rooms += r.rooms; s.nRooms += 1; continue; }
+    if (Number.isFinite(r.rooms) && r.rooms > 0) { s.rooms += r.rooms; s.roomsObs += r.rooms; s.nRooms += 1; continue; }
+    s.unk[r.svc ?? '?'] = (s.unk[r.svc ?? '?'] || 0) + 1;
     const e = estRooms(areaRooms, r);
     if (e) { s.rooms += e; s.roomsEst += e; s.nEst += 1; }
   }
 
   // 수요: 최근 12개월 월평균 외지인+외국인 (숙박 비중이 있으면 숙박 인원으로 보정)
   const bySgg = {};
+  const raw = new Map(); // entry → supply (범위 계산용, 출력하지 않음)
   for (const [key, s] of Object.entries(supply)) {
     const node = visitors.sgg?.[key];
     if (!node || s.rooms <= 0) continue;
@@ -73,6 +97,7 @@ export function buildSaturation(records, visitors, stay = null) {
       entry.vpr = entry.dem / s.rooms;
     }
     bySgg[key] = entry;
+    raw.set(entry, s);
   }
 
   // 백분위: 표본 충분한 시군구 분포 기준 (작은 곳도 조회는 되게 pct만 그 분포로 계산)
@@ -81,13 +106,29 @@ export function buildSaturation(records, visitors, stay = null) {
     .filter((v) => v.rooms >= SAT_MIN.rooms && v.n >= SAT_MIN.places && comparable(v))
     .map((v) => v.vpr)
     .sort((a, b) => a - b);
+  const pctOf = (x) => {
+    let below = 0;
+    for (const y of pool) { if (y < x) below += 1; else break; }
+    return Math.round((below / pool.length) * 100) / 100;
+  };
+  const caps = roomCaps(records);
   for (const v of Object.values(bySgg)) {
-    if (pool.length >= 10 && comparable(v)) {
-      let below = 0;
-      for (const x of pool) { if (x < v.vpr) below += 1; else break; }
-      v.pct = Math.round((below / pool.length) * 100) / 100;
+    if (pool.length >= 10 && comparable(v)) v.pct = pctOf(v.vpr);
+    else if (pool.length >= 10 && v.n >= SAT_MIN.places) {
+      // 보류 시군구: 미신고 업소 1실~유형별 p95 범위 (상한 모르는 유형이 섞이면 범위 없음)
+      const s = raw.get(v);
+      const unk = Object.entries(s.unk);
+      const nUnk = unk.reduce((a, [, c]) => a + c, 0);
+      if (nUnk && unk.every(([k]) => caps[k])) {
+        const roomsLo = s.roomsObs + nUnk;
+        const roomsHi = s.roomsObs + unk.reduce((a, [k, c]) => a + c * caps[k].p95, 0);
+        if (roomsLo >= SAT_MIN.rooms) {
+          const vprLo = v.dem / roomsHi, vprHi = v.dem / roomsLo;
+          v.rng = { roomsLo, roomsHi, nUnk, vprLo: Math.round(vprLo), vprHi: Math.round(vprHi), pctLo: pctOf(vprLo), pctHi: pctOf(vprHi) };
+        }
+      }
     }
     v.vpr = Math.round(v.vpr * 10) / 10;
   }
-  return { bySgg, poolSize: pool.length, areaRooms };
+  return { bySgg, poolSize: pool.length, areaRooms, roomCaps: caps };
 }

@@ -132,7 +132,21 @@ export function judge(m, dist = null) {
   const estTxt = estShare
     ? ` · 객실 ${m.sat.rooms.toLocaleString('ko-KR')}실 중 ${m.sat.roomsEst.toLocaleString('ko-KR')}실(${Math.round(estShare * 100)}%)은 객실 수 미기재 도시민박을 시설면적으로 환산한 추정`
     : '';
-  if (m.sat && m.sat.cov != null && m.sat.cov < 0.7) {
+  const satLv = (p) => (p >= TH.saturation.good ? 'good' : p <= TH.saturation.bad ? 'bad' : 'warn');
+  const satHeld = m.sat && m.sat.pct == null && ((m.sat.cov != null && m.sat.cov < 0.7) || estShare > 0.5);
+  const rg = satHeld ? m.sat.rng : null;
+  const rgPct = rg ? `${Math.round(rg.pctLo * 100)}~${Math.round(rg.pctHi * 100)}%` : '';
+  const rgHow = rg
+    ? `객실 수 미기재 ${rg.nUnk.toLocaleString('ko-KR')}곳을 최소 1실~같은 유형 전국 신고 상위 5% 객실로 넣어 계산하면 객실 ${rg.roomsLo.toLocaleString('ko-KR')}~${rg.roomsHi.toLocaleString('ko-KR')}실, 전국 백분위 ${rgPct}`
+    : '';
+  if (rg && satLv(rg.pctLo) === satLv(rg.pctHi)) {
+    const lv = satLv(rg.pctLo);
+    push('sat', '포화도(객실당 수요)', lv, `월 ${rg.vprLo.toLocaleString('ko-KR')}~${rg.vprHi.toLocaleString('ko-KR')}명/실`,
+      `${rgHow} — 범위 양 끝 모두 ${lv === 'good' ? '수요 여유' : lv === 'bad' ? '공급 과잉 주의' : '보통'}이라 판정(추정값 미사용)`,
+      { ...band((rg.pctLo + rg.pctHi) / 2, m.sat.n ?? null, '객실 과잉', '수요 여유', STD_SEGS(TH.saturation.bad, TH.saturation.good)), range: [rg.pctLo, rg.pctHi] });
+  } else if (rg) {
+    push('sat', '포화도(객실당 수요)', null, null, `${rgHow} — 범위가 판정 구간에 걸쳐 판정 보류`);
+  } else if (m.sat && m.sat.cov != null && m.sat.cov < 0.7) {
     push('sat', '포화도(객실당 수요)', null, null,
       `객실 수를 알 수 있는 업소가 ${Math.round(m.sat.cov * 100)}%뿐이라 객실이 적게 잡혀 판정 보류(70% 이상만 비교)${estTxt}`);
   } else if (estShare > 0.5) {

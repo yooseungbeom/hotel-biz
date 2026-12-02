@@ -1,6 +1,6 @@
 ﻿import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSaturation, roomsByArea, SAT_MIN } from '../collector/saturation-lib.mjs';
+import { buildSaturation, roomsByArea, roomCaps, SAT_MIN } from '../collector/saturation-lib.mjs';
 import { judge, TH } from '../web/js/signals.mjs';
 
 const months = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`);
@@ -128,4 +128,65 @@ test('judge: 포화도에 환산 객실이 있으면 추정 비중을 문구로 
   const s = judge({ sat: { vpr: 100, pct: 0.5, cov: 0.9, covObs: 0.6, rooms: 200, roomsEst: 30 } }).signals.find((x) => x.id === 'sat');
   assert.ok(s.desc.includes('30실'));
   assert.ok(s.desc.includes('추정'));
+});
+
+test('roomCaps: 유형별 신고 객실 상위 5%(p95) — 표본 20건 미만 유형은 없음', () => {
+  const recs = [
+    ...Array.from({ length: 20 }, (_, i) => ({ status: 'open', svc: 'foreign', rooms: i < 19 ? 1 : 9 })),
+    ...Array.from({ length: 5 }, () => ({ status: 'open', svc: 'hanok', rooms: 3 })),
+  ];
+  const c = roomCaps(recs);
+  assert.equal(c.foreign.n, 20);
+  assert.equal(c.foreign.p95, 1); // floor((20-1)*0.95)=18번째 → 1
+  assert.equal(c.hanok, undefined);
+});
+
+test('buildSaturation: 보류 시군구는 미기재 업소를 1실~p95로 넣은 범위(rng)와 그 백분위 범위를 낸다', () => {
+  const regions = ['천안시 서북구', '공주시', '보령시', '아산시', '서산시', '논산시', '당진시', '홍성군', '예산군', '태안군', '부여군'];
+  const records = regions.flatMap((s) => makeRecords(s, 10, 10).map((r) => ({ ...r, svc: 'lodging' })));
+  // 도시민박 상한 표본: 2실 × 20곳 → p95 = 2
+  records.push(...Array.from({ length: 20 }, () => ({ status: 'open', svc: 'foreign', sido: '충남', sgg: '공주시', rooms: 2 })));
+  // 서천군: 숙박 4곳 신고(40실) + 도시민박 6곳 객실·면적 모두 없음 → cov 0.4 보류, 범위 46~52실
+  records.push(...makeRecords('서천군', 10, 4).map((r) => ({ ...r, svc: 'lodging' })));
+  records.push(...Array.from({ length: 6 }, () => ({ status: 'open', svc: 'foreign', sido: '충남', sgg: '서천군', rooms: null })));
+  const sgg = Object.fromEntries([...regions, '서천군'].map((s, i) => [`충남|${s}`, node(1000 * (i + 1))]));
+  sgg['충남|서천군'] = node(100000); // 수요가 압도적 → 범위 양 끝 모두 상위
+  const { bySgg, roomCaps: caps } = buildSaturation(records, { months, sgg }, null);
+  const e = bySgg['충남|서천군'];
+  assert.equal(e.pct ?? null, null);
+  assert.equal(e.rng.roomsLo, 46);
+  assert.equal(e.rng.roomsHi, 52);
+  assert.equal(e.rng.nUnk, 6);
+  assert.equal(e.rng.pctLo, 1);
+  assert.equal(e.rng.pctHi, 1);
+  assert.equal(caps.foreign.p95, 2);
+  assert.equal(bySgg['충남|공주시'].rng, undefined); // 비교 대상은 범위 불필요
+});
+
+test('buildSaturation: 상한을 모르는 유형이 미기재면 범위를 내지 않는다', () => {
+  const regions = ['천안시 서북구', '공주시', '보령시', '아산시', '서산시', '논산시', '당진시', '홍성군', '예산군', '태안군', '부여군'];
+  const records = regions.flatMap((s) => makeRecords(s, 10, 10).map((r) => ({ ...r, svc: 'lodging' })));
+  records.push(...makeRecords('서천군', 10, 4).map((r) => ({ ...r, svc: 'lodging' })));
+  records.push(...Array.from({ length: 6 }, () => ({ status: 'open', svc: 'pension', sido: '충남', sgg: '서천군', rooms: null })));
+  const sgg = Object.fromEntries([...regions, '서천군'].map((s, i) => [`충남|${s}`, node(1000 * (i + 1))]));
+  const { bySgg } = buildSaturation(records, { months, sgg }, null);
+  assert.equal(bySgg['충남|서천군'].rng, undefined);
+});
+
+test('judge: 보류 시군구라도 범위 양 끝 판정이 같으면 범위로 판정', () => {
+  const s = judge({ sat: { vpr: 1000, pct: null, cov: 0.65, rooms: 3785, rng: { roomsLo: 3965, roomsHi: 5828, nUnk: 534, pctLo: 0.74, pctHi: 0.87, vprLo: 662, vprHi: 973 } } })
+    .signals.find((x) => x.id === 'sat');
+  assert.equal(s.level, 'good');
+  assert.ok(s.value.includes('662') && s.value.includes('973'));
+  assert.ok(s.desc.includes('534곳'));
+  assert.ok(s.desc.includes('74~87%'));
+  assert.deepEqual(s.band.range, [0.74, 0.87]);
+});
+
+test('judge: 범위가 판정 구간을 가로지르면 보류 + 범위 공지', () => {
+  const s = judge({ sat: { vpr: 1000, pct: null, cov: 0.5, rooms: 100, rng: { roomsLo: 100, roomsHi: 300, nUnk: 50, pctLo: 0.2, pctHi: 0.6, vprLo: 10, vprHi: 30 } } })
+    .signals.find((x) => x.id === 'sat');
+  assert.equal(s.level, null);
+  assert.ok(s.desc.includes('20~60%'));
+  assert.ok(s.desc.includes('보류'));
 });

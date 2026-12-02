@@ -435,7 +435,7 @@ function bandHtml(b) {
   const lvAt = (b.segs.find((g) => b.pos >= g.from && b.pos <= g.to) || {}).lv || '';
   const tip = `전국 시군구${b.n ? ` ${b.n}곳` : ''} 분포에서 이 지역 위치: 왼쪽 끝 ${b.left} · 오른쪽 끝 ${b.right}`;
   return `<span class="dband" role="img" aria-label="${tip} · 이 지역 ${Math.round(b.pos * 100)}번째 백분위" title="${tip}">` +
-    `<span class="track">${segs}<b class="mark ${lvAt}" style="left:${pc(Math.min(Math.max(b.pos, 0), 1))}"></b></span>` +
+    `<span class="track">${segs}${b.range ? `<i class="rng" style="left:${pc(b.range[0])};width:${pc(Math.max(b.range[1] - b.range[0], 0.01))}"></i>` : ''}<b class="mark ${lvAt}${b.range ? ' hide' : ''}" style="left:${pc(Math.min(Math.max(b.pos, 0), 1))}"></b></span>` +
     `<span class="ends"><span>← ${b.left}</span><span>${b.right} →</span></span></span>`;
 }
 const SIG_ICON = { closure: '🏚️', survival: '🕐', supply: '📈', demand: '🧍', out: '🧳', frgn: '✈️', sat: '🚦' };
