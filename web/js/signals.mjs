@@ -40,6 +40,11 @@ function rankText(g, better, worse, dist, fmt) {
   return `전국 시군구 ${dist.length}곳 중 ${top} (중앙값 ${fmt(quantile(dist, 0.5))})`;
 }
 const bandOf = (g) => (g >= BAND.good ? 'good' : g <= BAND.bad ? 'bad' : 'warn');
+/** 화면용 분포 띠: pos=좋은 쪽 위치(0 나쁨 ~ 1 좋음), segs=판정 구간, left/right=양 끝의 뜻 */
+const STD_SEGS = (bad = BAND.bad, good = BAND.good) => [
+  { from: 0, to: bad, lv: 'bad' }, { from: bad, to: good, lv: 'warn' }, { from: good, to: 1, lv: 'good' },
+];
+const band = (pos, n, left, right, segs = STD_SEGS()) => ({ pos, n, left, right, segs });
 
 /**
  * @param m {closureRate, survival, survN, netRatio, yoy, outRatio, frgnRatio, frgnYoy, sat} — 없는 값은 null
@@ -48,12 +53,14 @@ const bandOf = (g) => (g >= BAND.good ? 'good' : g <= BAND.bad ? 'bad' : 'warn')
  */
 export function judge(m, dist = null) {
   const s = [];
-  const push = (id, label, level, value, desc) => s.push({ id, label, level, value, desc });
+  const push = (id, label, level, value, desc, b) =>
+    s.push(b ? { id, label, level, value, desc, band: b } : { id, label, level, value, desc });
 
   if (m.closureRate == null) push('closure', '최근 5년 폐업률', null, null, '자료 없음');
   else if (dist?.closure?.length) {
     const g = 1 - rankOf(dist.closure, m.closureRate);
-    push('closure', '최근 5년 폐업률', bandOf(g), pct(m.closureRate), rankText(g, '폐업률 낮은', '폐업률 높은', dist.closure, pct));
+    push('closure', '최근 5년 폐업률', bandOf(g), pct(m.closureRate), rankText(g, '폐업률 낮은', '폐업률 높은', dist.closure, pct),
+      band(g, dist.closure.length, '폐업률 높음', '폐업률 낮음'));
   } else {
     const lv = m.closureRate < TH.closure.good ? 'good' : m.closureRate > TH.closure.bad ? 'bad' : 'warn';
     push('closure', '최근 5년 폐업률', lv, pct(m.closureRate),
@@ -64,7 +71,8 @@ export function judge(m, dist = null) {
     push('survival', '5년 생존율', null, m.survival == null ? null : pct(m.survival), '표본 부족으로 판정 보류');
   } else if (dist?.survival?.length) {
     const g = rankOf(dist.survival, m.survival);
-    push('survival', '5년 생존율', bandOf(g), pct(m.survival), rankText(g, '생존율 높은', '생존율 낮은', dist.survival, pct));
+    push('survival', '5년 생존율', bandOf(g), pct(m.survival), rankText(g, '생존율 높은', '생존율 낮은', dist.survival, pct),
+      band(g, dist.survival.length, '생존율 낮음', '생존율 높음'));
   } else {
     const lv = m.survival > TH.survival.good ? 'good' : m.survival < TH.survival.bad ? 'bad' : 'warn';
     push('survival', '5년 생존율', lv, pct(m.survival),
@@ -77,9 +85,18 @@ export function judge(m, dist = null) {
     const boom = r != null ? r >= BAND.boom : m.netRatio > TH.supply.boom;
     const where = dist?.supply?.length
       ? ` (전국 시군구 ${dist.supply.length}곳 중 순증 많은 순 상위 ${Math.max(1, Math.round((1 - r) * 100))}%, 중앙값 ${spct(quantile(dist.supply, 0.5))})` : '';
-    if (boom) push('supply', '공급 추세(3년)', 'warn', spct(m.netRatio), `신규 공급 급증 — 경쟁 심화 주의${where}`);
-    else if (m.netRatio < 0) push('supply', '공급 추세(3년)', 'warn', spct(m.netRatio), `업소 수 순감소 — 시장 축소 가능성${where}`);
-    else push('supply', '공급 추세(3년)', 'good', spct(m.netRatio), `공급 안정${where}`);
+    // 띠: 순감소(<0) 구간과 급증(상위 15%) 구간은 주의, 그 사이는 안정
+    let b;
+    if (r != null) {
+      const r0 = Math.min(dist.supply.filter((x) => x < 0).length / dist.supply.length, BAND.boom); // 실제 순감소 비율
+      b = band(r, dist.supply.length, '순감소', '순증 많음', [
+        ...(r0 > 0 ? [{ from: 0, to: r0, lv: 'warn' }] : []),
+        { from: r0, to: BAND.boom, lv: 'good' }, { from: BAND.boom, to: 1, lv: 'warn' },
+      ]);
+    }
+    if (boom) push('supply', '공급 추세(3년)', 'warn', spct(m.netRatio), `신규 공급 급증 — 경쟁 심화 주의${where}`, b);
+    else if (m.netRatio < 0) push('supply', '공급 추세(3년)', 'warn', spct(m.netRatio), `업소 수 순감소 — 시장 축소 가능성${where}`, b);
+    else push('supply', '공급 추세(3년)', 'good', spct(m.netRatio), `공급 안정${where}`, b);
   }
 
   if (m.yoy == null) push('demand', '방문자 증감(전년)', null, null, '방문자 자료 없음');
@@ -92,7 +109,8 @@ export function judge(m, dist = null) {
   if (m.outRatio == null) push('out', '외지인·외국인 비중', null, null, '방문자 자료 없음');
   else if (dist?.out?.length) {
     const g = rankOf(dist.out, m.outRatio);
-    push('out', '외지인·외국인 비중', bandOf(g), pct(m.outRatio), rankText(g, '외부 수요 비중 큰', '외부 수요 비중 작은', dist.out, pct));
+    push('out', '외지인·외국인 비중', bandOf(g), pct(m.outRatio), rankText(g, '외부 수요 비중 큰', '외부 수요 비중 작은', dist.out, pct),
+      band(g, dist.out.length, '현지인 위주', '외부 수요 큼'));
   } else {
     const lv = m.outRatio > TH.outRatio.good ? 'good' : m.outRatio < TH.outRatio.bad ? 'bad' : 'warn';
     push('out', '외지인·외국인 비중', lv, pct(m.outRatio),
@@ -109,16 +127,24 @@ export function judge(m, dist = null) {
   }
 
   // 포화도: 객실 1실당 월 숙박 수요의 전국 시군구 백분위 (sat = {vpr, pct})
+  // 객실 미기재 도시민박의 시설면적 환산분(추정) 공지
+  const estShare = m.sat?.roomsEst && m.sat.rooms ? m.sat.roomsEst / m.sat.rooms : 0;
+  const estTxt = estShare
+    ? ` · 객실 ${m.sat.rooms.toLocaleString('ko-KR')}실 중 ${m.sat.roomsEst.toLocaleString('ko-KR')}실(${Math.round(estShare * 100)}%)은 객실 수 미기재 도시민박을 시설면적으로 환산한 추정`
+    : '';
   if (m.sat && m.sat.cov != null && m.sat.cov < 0.7) {
     push('sat', '포화도(객실당 수요)', null, null,
-      `객실 수를 신고한 업소가 ${Math.round(m.sat.cov * 100)}%뿐이라 객실이 적게 잡혀 판정 보류(신고율 70% 이상만 비교)`);
+      `객실 수를 알 수 있는 업소가 ${Math.round(m.sat.cov * 100)}%뿐이라 객실이 적게 잡혀 판정 보류(70% 이상만 비교)${estTxt}`);
+  } else if (estShare > 0.5) {
+    push('sat', '포화도(객실당 수요)', null, null, `객실의 절반 이상이 면적 환산 추정이라 판정 보류${estTxt}`);
   } else if (m.sat?.pct == null) push('sat', '포화도(객실당 수요)', null, null, '시군구 단위 자료 — 시군구를 선택하면 표시');
   else {
     const p = m.sat.pct;
     const lv = p >= TH.saturation.good ? 'good' : p <= TH.saturation.bad ? 'bad' : 'warn';
     const rank = p >= 0.5 ? `상위 ${Math.round((1 - p) * 100)}%` : `하위 ${Math.round(p * 100)}%`;
     push('sat', '포화도(객실당 수요)', lv, `월 ${Math.round(m.sat.vpr).toLocaleString('ko-KR')}명/실`,
-      lv === 'good' ? `객실 대비 수요 전국 ${rank} — 여유` : lv === 'bad' ? `전국 ${rank} — 공급 과잉 주의` : `전국 ${rank} — 보통`);
+      (lv === 'good' ? `객실 대비 수요 전국 ${rank} — 여유` : lv === 'bad' ? `전국 ${rank} — 공급 과잉 주의` : `전국 ${rank} — 보통`) + estTxt,
+      band(p, m.sat.n ?? null, '객실 과잉', '수요 여유', STD_SEGS(TH.saturation.bad, TH.saturation.good)));
   }
 
   const scored = s.filter((x) => x.level);

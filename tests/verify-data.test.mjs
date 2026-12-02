@@ -45,3 +45,11 @@ test('checkRoomMix: 환산 합 = 객실 수', () => {
   assert.ok(checkRoomMix((n) => [n, 0, 0, 0, 0], [[20, 20, 20, 20, 20]], 30).ok);
   assert.equal(checkRoomMix((n) => [n - 1, 0, 0, 0, 0], [[20, 20, 20, 20, 20]], 5).ok, false);
 });
+
+test('checkSaturation: 추정 객실이 전체보다 많거나 기준 미달인데 pct가 있으면 실패', async () => {
+  const { checkSaturation } = await import('../collector/verify-lib.mjs');
+  assert.equal(checkSaturation({ bySgg: { a: { rooms: 100, roomsEst: 20, cov: 0.9, covObs: 0.5, pct: 0.4 } } }).ok, true);
+  assert.equal(checkSaturation({ bySgg: { a: { rooms: 100, roomsEst: 120, cov: 0.9 } } }).ok, false);
+  assert.equal(checkSaturation({ bySgg: { a: { rooms: 100, roomsEst: 60, cov: 0.9, pct: 0.4 } } }).ok, false);
+  assert.equal(checkSaturation({ bySgg: { a: { rooms: 100, cov: 0.5, pct: 0.4 } } }).ok, false);
+});

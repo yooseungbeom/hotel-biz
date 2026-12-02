@@ -22,6 +22,38 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 푸시 변경 파일 비교용
+      - name: 수집 모드 판정 (코드만 바뀐 푸시는 재수집 생략)
+        id: mode
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          full=true
+          if [ "${{ github.event_name }}" = "push" ] && [ -n "$BEFORE" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
+            changed=$(git diff --name-only "$BEFORE" "${{ github.sha }}")
+            echo "변경 파일:"; echo "$changed"
+            # 수집·집계 결과에 영향을 주는 경로가 하나도 없으면 직전 수집 데이터를 재사용
+            if ! echo "$changed" | grep -qE '^(collector/|data/|\.github/|package(-lock)?\.json)'; then full=false; fi
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "수집 모드: $([ "$full" = true ] && echo '전국 재수집' || echo '직전 데이터 재사용')"
+      - name: 직전 수집 데이터 복원 (코드 변경 배포)
+        id: restore
+        if: steps.mode.outputs.full == 'false'
+        uses: actions/cache/restore@v4
+        with:
+          path: web/data
+          key: webdata-${{ github.run_id }}
+          restore-keys: webdata-
+      - name: 복원 실패 시 전국 재수집으로 전환
+        id: plan
+        run: |
+          if [ "${{ steps.mode.outputs.full }}" = "false" ] && [ -n "${{ steps.restore.outputs.cache-matched-key }}" ]; then
+            echo "collect=false" >> "$GITHUB_OUTPUT"; echo "재사용: ${{ steps.restore.outputs.cache-matched-key }}"
+          else
+            echo "collect=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -31,50 +63,60 @@ jobs:
       - name: 아이콘 생성
         run: node scripts/make-icons.mjs
       - name: 전국 인허가 수집
+        if: steps.plan.outputs.collect == 'true'
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         run: node collector/collect.mjs
       - name: 방문자 수요 수집 (관광공사 DataLab)
+        if: steps.plan.outputs.collect == 'true'
         continue-on-error: true # 실패해도 인허가 데이터 배포는 진행
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         run: node collector/visitors.mjs
       - name: 포화도 집계 (객실당 숙박 수요)
+        if: steps.plan.outputs.collect == 'true'
         continue-on-error: true
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         run: node collector/saturation.mjs
       - name: 방한 외래관광객 수집 (출입국관광통계)
+        if: steps.plan.outputs.collect == 'true'
         continue-on-error: true
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         run: node collector/inbound.mjs
       - name: 숙박시설 실거래가 수집 (증분)
+        if: steps.plan.outputs.collect == 'true'
         continue-on-error: true
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         run: node collector/trades.mjs
       - name: 공매 숙박 물건 수집 (온비드)
+        if: steps.plan.outputs.collect == 'true'
         continue-on-error: true
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         run: node collector/onbid.mjs
       - name: 학교 좌표 수집 (월 1회 갱신)
+        if: steps.plan.outputs.collect == 'true'
         continue-on-error: true
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         run: node collector/schools.mjs
       - name: 외래관광객조사 시도별 이용 숙박시설 (KOSIS, 연 1회 갱신 통계)
+        if: steps.plan.outputs.collect == 'true'
         continue-on-error: true
         env:
           KOSIS_KEY: ${{ secrets.KOSIS_KEY }}
         run: node collector/kosis-ivs.mjs
       - name: 국민여행조사 내국인 숙박 (KOSIS, 연 1회 갱신 통계)
+        if: steps.plan.outputs.collect == 'true'
         continue-on-error: true
         env:
           KOSIS_KEY: ${{ secrets.KOSIS_KEY }}
         run: node collector/kosis-kor.mjs
       - name: 누적 데이터를 배포 폴더로 복사 (수집 성패와 무관)
+        if: steps.plan.outputs.collect == 'true'
         run: |
           mkdir -p web/data/trades
           if [ -d data/trades ]; then cp -f data/trades/*.json web/data/trades/ 2>/dev/null || true; fi
@@ -85,11 +127,13 @@ jobs:
           if [ -f data/kor-lodging.json ]; then cp -f data/kor-lodging.json web/data/kor-lodging.json; fi
           if [ -f data/stations.json ]; then cp -f data/stations.json web/data/stations.json; fi
       - name: 유치원 좌표 수집·합치기 (유치원알리미, 주 1회 갱신)
+        if: steps.plan.outputs.collect == 'true'
         continue-on-error: true
         env:
           KINDER_API_KEY: ${{ secrets.KINDER_API_KEY }}
         run: node collector/kindergartens.mjs
       - name: 누적 데이터 커밋 (실거래 증분)
+        if: steps.plan.outputs.collect == 'true'
         continue-on-error: true
         run: |
           git config user.name "github-actions[bot]"
@@ -101,6 +145,12 @@ jobs:
           fi
       - name: 배포 전 데이터 검증 (실패 시 배포 중단)
         run: node collector/verify-data.mjs
+      - name: 수집 데이터 캐시 저장 (다음 코드 배포에서 재사용)
+        if: steps.plan.outputs.collect == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: web/data
+          key: webdata-${{ github.run_id }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

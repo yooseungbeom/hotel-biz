@@ -133,3 +133,13 @@ test('dedupeKey: 공백·괄호 무시', () => {
   const b = dedupeKey({ addr: '서울특별시 마포구 양화로 100', name: '호텔마포' });
   assert.equal(a, b);
 });
+
+test('normalize: 시설면적(FCAR)을 area로 보존 — 도시민박 객실 환산용', () => {
+  const rec = normalize('foreign', {
+    MNG_NO: 'Y', BPLC_NM: '스테이', CULTR_SPTS_TPBIZ_NM: '외국인관광 도시민박업',
+    SALS_STTS_CD: '01', SALS_STTS_NM: '영업/정상', LCPMT_YMD: '2024-01-01', CLSBIZ_YMD: '',
+    FCAR: '52.4', GSRM_CNT: null, LOTNO_ADDR: '서울특별시 마포구 서교동 1',
+  });
+  assert.equal(rec.area, 52.4);
+  assert.equal(rec.rooms, null);
+});

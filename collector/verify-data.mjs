@@ -3,7 +3,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { checkRegionsVsPoints, checkSurvival, checkPercentRows, checkRadius, checkRoomMix } from './verify-lib.mjs';
+import { checkRegionsVsPoints, checkSurvival, checkPercentRows, checkRadius, checkRoomMix, checkSaturation } from './verify-lib.mjs';
 import { sidosNear, licensedNear } from '../web/js/listing-lib.mjs';
 import { roomMixFromParty } from '../web/js/ivs.mjs';
 
@@ -31,6 +31,9 @@ add({ name: '도시민박(urban) 분류 존재', ok: (regions.nat.open.urban || 
 add(checkRadius({ sidosNear, licensedNear }, index, sets, [
   ['홍대', 37.5563, 126.9236], ['해운대', 35.1631, 129.1636], ['사당(서울·경기 경계)', 37.4765, 126.9816], ['애월', 33.4627, 126.3195],
 ]));
+
+// 2-1) 포화도 (있으면) — 도시민박 면적 환산 추정분이 기준을 지키는지
+if (existsSync(join(D, "saturation.json"))) add(checkSaturation(load("saturation.json")));
 
 // 3) 외래관광객조사 파일 (있으면)
 if (existsSync(join(D, 'ivs-lodging.json'))) {

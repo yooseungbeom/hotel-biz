@@ -102,3 +102,37 @@ test('judge: 공급 축소는 주의 신호', () => {
   assert.equal(levelOf(r, 'supply'), 'warn');
   assert.equal(r.overall, 'warn');
 });
+
+test('judge(분포): 신호마다 분포 띠(band) — 좋은 쪽 위치 pos와 구간 segs', () => {
+  // 폐업률은 낮을수록 좋음 → 0.1(하위 10%)은 좋은 쪽 위치 약 0.9
+  const c = sig(judge({ closureRate: 0.1 }, { closure: UNI }), 'closure');
+  assert.ok(Math.abs(c.band.pos - 0.905) < 1e-9);
+  assert.deepEqual(c.band.segs, [
+    { from: 0, to: 0.3, lv: 'bad' }, { from: 0.3, to: 0.7, lv: 'warn' }, { from: 0.7, to: 1, lv: 'good' },
+  ]);
+  assert.equal(c.band.n, 100);
+  assert.equal(c.band.left, '폐업률 높음');
+  assert.equal(c.band.right, '폐업률 낮음');
+  // 생존율은 높을수록 좋음
+  const s = sig(judge({ survival: 0.8, survN: 50 }, { survival: UNI }), 'survival');
+  assert.ok(Math.abs(s.band.pos - 0.795) < 1e-9);
+  // 분포 없으면 band 없음
+  assert.equal(sig(judge({ closureRate: 0.1 }), 'closure').band, undefined);
+});
+
+test('judge(분포): 공급 띠 — 순감소 구간·급증(상위 15%) 구간은 주의', () => {
+  const dist = { supply: Array.from({ length: 100 }, (_, i) => (i - 20) / 100) }; // -0.20 ~ 0.79
+  const b = sig(judge({ netRatio: 0.1 }, dist), 'supply').band;
+  assert.deepEqual(b.segs, [
+    { from: 0, to: 0.2, lv: 'warn' }, { from: 0.2, to: 0.85, lv: 'good' }, { from: 0.85, to: 1, lv: 'warn' },
+  ]);
+  assert.ok(Math.abs(b.pos - 0.305) < 1e-9);
+});
+
+test('judge: 포화도 띠는 전국 백분위(pct) 그대로', () => {
+  const b = sig(judge({ sat: { vpr: 100, pct: 0.8, cov: 0.9 } }), 'sat').band;
+  assert.equal(b.pos, 0.8);
+  assert.equal(b.segs[2].lv, 'good');
+  // 판정 보류(신고율 미달)면 띠 없음
+  assert.equal(sig(judge({ sat: { vpr: 100, pct: 0.8, cov: 0.5 } }), 'sat').band, undefined);
+});

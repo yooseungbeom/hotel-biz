@@ -76,3 +76,17 @@ export function checkRoomMix(roomMixFromParty, parties, maxRooms = 120) {
   }
   return { name: '객실 환산 합 = 객실 수', ok: !bad, detail: `${parties.length * maxRooms}건 중 오류 ${bad}` };
 }
+
+/** 포화도: 환산(추정) 객실 ≤ 전체 객실, 비율 0~1, 비교 대상(pct)은 확보율 70%·추정 50% 기준을 지킴 */
+export function checkSaturation(sat) {
+  const bad = [];
+  for (const [k, v] of Object.entries(sat?.bySgg || {})) {
+    const est = v.roomsEst || 0;
+    if (est < 0 || est > v.rooms) bad.push(`${k}:est`);
+    if (v.cov != null && !(v.cov >= 0 && v.cov <= 1)) bad.push(`${k}:cov`); // cov는 2026-12-02부터
+    if (v.covObs != null && v.covObs > v.cov) bad.push(`${k}:covObs`);
+    if (v.pct != null && ((v.cov ?? 1) < 0.7 || est / v.rooms > 0.5)) bad.push(`${k}:pct`);
+  }
+  const n = Object.keys(sat?.bySgg || {}).length;
+  return { name: '포화도 환산 객실·확보율 일관성', ok: n > 0 && !bad.length, detail: bad.length ? bad.slice(0, 5).join(',') : `시군구 ${n}곳` };
+}

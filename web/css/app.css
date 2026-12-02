@@ -457,6 +457,20 @@ table.sens td { border-radius: 4px; }
 .pill.warn { background: color-mix(in srgb, var(--status-warn) 18%, var(--surface-1)); color: var(--text-1); }
 .pill.bad { background: color-mix(in srgb, var(--status-critical) 14%, var(--surface-1)); color: var(--bad-text); }
 .pill.none { background: var(--grid); color: var(--text-2); }
+/* 신호 아래 전국 분포 띠 — 판정 구간(위험·주의·좋음) + 이 지역 위치 */
+.dband { display: block; margin-top: 6px; max-width: 360px; }
+.dband .track { position: relative; display: block; height: 8px; border-radius: 4px; background: var(--grid); }
+.dband .seg { position: absolute; top: 0; bottom: 0; }
+.dband .seg:first-child { border-radius: 4px 0 0 4px; }
+.dband .seg:last-of-type { border-radius: 0 4px 4px 0; }
+.dband .seg.good { background: color-mix(in srgb, var(--status-good) 32%, var(--surface-1)); }
+.dband .seg.warn { background: color-mix(in srgb, var(--status-warn) 34%, var(--surface-1)); }
+.dband .seg.bad { background: color-mix(in srgb, var(--status-critical) 30%, var(--surface-1)); }
+.dband .mark {
+  position: absolute; top: -4px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px;
+  background: var(--text-1); box-shadow: 0 0 0 2px var(--surface-1);
+}
+.dband .ends { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 400; color: var(--text-2); margin-top: 3px; }
 
 @media (max-width: 520px) {
   .calc-grid { grid-template-columns: 1fr 1fr; }

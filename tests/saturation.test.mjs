@@ -1,6 +1,6 @@
 ﻿import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSaturation, SAT_MIN } from '../collector/saturation-lib.mjs';
+import { buildSaturation, roomsByArea, SAT_MIN } from '../collector/saturation-lib.mjs';
 import { judge, TH } from '../web/js/signals.mjs';
 
 const months = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`);
@@ -78,4 +78,54 @@ test('judge: 포화도 신고율 낮음 → 판정 보류 + 사유', () => {
   assert.equal(s.level, null);
   assert.ok(s.desc.includes('20%'));
   assert.ok(s.desc.includes('보류'));
+});
+
+test('roomsByArea: 도시민박 면적 구간별 신고 객실 중앙값(표본 5건 이상 구간만)', () => {
+  const recs = [
+    ...Array.from({ length: 5 }, () => ({ status: 'open', svc: 'foreign', rooms: 1, area: 30 })),
+    ...Array.from({ length: 6 }, (_, i) => ({ status: 'open', svc: 'foreign', rooms: i < 4 ? 2 : 3, area: 70 })),
+    ...Array.from({ length: 3 }, () => ({ status: 'open', svc: 'foreign', rooms: 3, area: 150 })), // 표본 부족
+    { status: 'open', svc: 'lodging', rooms: 40, area: 30 }, // 도시민박 아님 → 제외
+  ];
+  const t = roomsByArea(recs);
+  assert.deepEqual(t.find((b) => b.lo === 0), { lo: 0, hi: 40, n: 5, rooms: 1 });
+  assert.deepEqual(t.find((b) => b.lo === 60), { lo: 60, hi: 85, n: 6, rooms: 2 });
+  assert.equal(t.find((b) => b.lo === 120).rooms, null);
+});
+
+test('buildSaturation: 객실 미기재 도시민박은 면적 환산(추정)으로 따로 집계 — cov는 환산 포함, covObs는 신고만', () => {
+  const regions = ['천안시 서북구', '공주시', '보령시', '아산시', '서산시', '논산시', '당진시', '홍성군', '예산군', '태안군', '부여군'];
+  const records = regions.flatMap((s) => makeRecords(s, 10, 10));
+  // 기준 표본: 30㎡ 도시민박 1실 × 5곳(신고)
+  records.push(...Array.from({ length: 5 }, () => ({ status: 'open', svc: 'foreign', sido: '충남', sgg: '공주시', rooms: 1, area: 30 })));
+  // 서천군: 숙박 2곳 신고(20실) + 도시민박 8곳 객실 미기재·면적 30㎡ → 환산 8실
+  records.push(...makeRecords('서천군', 10, 2));
+  records.push(...Array.from({ length: 8 }, () => ({ status: 'open', svc: 'foreign', sido: '충남', sgg: '서천군', rooms: null, area: 30 })));
+  const sgg = Object.fromEntries([...regions, '서천군'].map((s, i) => [`충남|${s}`, node(1000 * (i + 1))]));
+  const { bySgg, areaRooms } = buildSaturation(records, { months, sgg }, null);
+  const e = bySgg['충남|서천군'];
+  assert.equal(e.rooms, 28);
+  assert.equal(e.roomsEst, 8);
+  assert.equal(e.covObs, 0.2);
+  assert.equal(e.cov, 1);
+  assert.ok(e.pct != null); // 환산 객실 비중 8/28 < 50% → 비교 대상
+  assert.ok(Array.isArray(areaRooms));
+});
+
+test('buildSaturation: 환산 객실이 절반을 넘으면 전국 비교(pct)에서 제외', () => {
+  const regions = ['천안시 서북구', '공주시', '보령시', '아산시', '서산시', '논산시', '당진시', '홍성군', '예산군', '태안군', '부여군'];
+  const records = regions.flatMap((s) => makeRecords(s, 10, 10));
+  records.push(...Array.from({ length: 5 }, () => ({ status: 'open', svc: 'foreign', sido: '충남', sgg: '공주시', rooms: 1, area: 30 })));
+  records.push(...Array.from({ length: 40 }, () => ({ status: 'open', svc: 'foreign', sido: '충남', sgg: '서천군', rooms: null, area: 30 })));
+  records.push(...makeRecords('서천군', 10, 1)); // 신고 10실, 환산 40실
+  const sgg = Object.fromEntries([...regions, '서천군'].map((s, i) => [`충남|${s}`, node(1000 * (i + 1))]));
+  const { bySgg } = buildSaturation(records, { months, sgg }, null);
+  assert.equal(bySgg['충남|서천군'].roomsEst, 40);
+  assert.equal(bySgg['충남|서천군'].pct ?? null, null);
+});
+
+test('judge: 포화도에 환산 객실이 있으면 추정 비중을 문구로 공지', () => {
+  const s = judge({ sat: { vpr: 100, pct: 0.5, cov: 0.9, covObs: 0.6, rooms: 200, roomsEst: 30 } }).signals.find((x) => x.id === 'sat');
+  assert.ok(s.desc.includes('30실'));
+  assert.ok(s.desc.includes('추정'));
 });

@@ -116,6 +116,7 @@ export function normalize(svcId, raw) {
     lng: coords ? coords[0] : null,
     lat: coords ? coords[1] : null,
     rooms,
+    area: Number(raw.FCAR) > 0 ? Number(raw.FCAR) : null, // 시설면적(㎡) — 객실 미기재 도시민박 객실 환산용
     addr,
     sido: region?.sido ?? null,
     sgg: region?.sgg ?? null,

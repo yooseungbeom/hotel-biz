@@ -29,7 +29,7 @@ export async function initAnalysis() {
     else renderVisitors(); // 수집 전 안내 문구
   });
   loadSaturation().then((s) => {
-    if (s) { satData = s; render(); }
+    if (s) { satData = s; renderAreaRule(s.areaRooms); render(); }
   });
   loadInbound().then((d) => renderInbound(d));
   loadIvs().then((d) => { ivsData = d; render(); });
@@ -416,7 +416,28 @@ function renderCutoffs(dist) {
   el.innerHTML = rows.length ? `현재 데이터 기준값(선택한 업종 기준): ${rows.join(' / ')}` : '';
 }
 
+/** 판정 기준 펼침: 도시민박 면적→객실 환산표(수집일 데이터에서 계산한 값) */
+function renderAreaRule(table) {
+  const el = document.getElementById('sat-area-rule');
+  if (!el || !table?.length) return;
+  el.textContent = '적용표: ' + table
+    .map((b) => `${b.lo}~${b.hi}㎡ ${b.rooms == null ? '환산 안 함' : `${b.rooms}실`}(표본 ${b.n.toLocaleString('ko-KR')}곳)`)
+    .join(' · ') + ' — 표본 5곳 미만 구간은 환산하지 않음';
+}
+
 const LV_LABEL = { good: '좋음', warn: '주의', bad: '위험' };
+
+/** 신호 한 줄 아래 전국 분포 띠 — 구간 색(위험·주의·좋음) 위에 '이 지역' 위치 표시 */
+function bandHtml(b) {
+  if (!b || b.pos == null) return '';
+  const pc = (x) => `${(x * 100).toFixed(1)}%`;
+  const segs = b.segs.map((g) => `<i class="seg ${g.lv}" style="left:${pc(g.from)};width:${pc(g.to - g.from)}"></i>`).join('');
+  const lvAt = (b.segs.find((g) => b.pos >= g.from && b.pos <= g.to) || {}).lv || '';
+  const tip = `전국 시군구${b.n ? ` ${b.n}곳` : ''} 분포에서 이 지역 위치: 왼쪽 끝 ${b.left} · 오른쪽 끝 ${b.right}`;
+  return `<span class="dband" role="img" aria-label="${tip} · 이 지역 ${Math.round(b.pos * 100)}번째 백분위" title="${tip}">` +
+    `<span class="track">${segs}<b class="mark ${lvAt}" style="left:${pc(Math.min(Math.max(b.pos, 0), 1))}"></b></span>` +
+    `<span class="ends"><span>← ${b.left}</span><span>${b.right} →</span></span></span>`;
+}
 const SIG_ICON = { closure: '🏚️', survival: '🕐', supply: '📈', demand: '🧍', out: '🧳', frgn: '✈️', sat: '🚦' };
 
 function renderSignals(agg, cats) {
@@ -439,7 +460,7 @@ function renderSignals(agg, cats) {
     outRatio: dem?.outRatio ?? null,
     frgnRatio: dem?.frgnRatio ?? null,
     frgnYoy: dem?.frgnYoy ?? null,
-    sat: saturationFor(),
+    sat: (() => { const e = saturationFor(); return e ? { ...e, n: satData?.poolSize ?? null } : null; })(),
   }, dist);
   box.innerHTML =
     `<div class="signal-head ${res.overall || ''}"><span class="signal-lamp ${res.overall || ''}"></span><span class="verdict">${res.label}</span>` +
@@ -450,7 +471,7 @@ function renderSignals(agg, cats) {
         const lv = s.level || 'none';
         const detail = s.value ? `${s.value} — ${s.desc}` : s.desc;
         return `<div class="sig"><div class="ico ${lv}">${SIG_ICON[s.id] || '📋'}</div>` +
-          `<div class="nm">${s.label}<small>${detail}</small></div>` +
+          `<div class="nm">${s.label}<small>${detail}</small>${bandHtml(s.band)}</div>` +
           `<span class="pill ${lv}">${s.level ? LV_LABEL[s.level] : '자료 없음'}</span></div>`;
       })
       .join('') +

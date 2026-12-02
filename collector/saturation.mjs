@@ -24,6 +24,7 @@ const lst = JSON.parse(readFileSync(LISTINGS, 'utf8'));
 const idx = Object.fromEntries(lst.fields.map((f, i) => [f, i]));
 const records = lst.rows.map((r) => ({
   status: r[idx.status], rooms: r[idx.rooms], sido: r[idx.sido], sgg: r[idx.sgg],
+  svc: r[idx.svc], area: idx.area != null ? r[idx.area] : null, // area는 2026-12-03부터 수집
 }));
 const visitors = JSON.parse(readFileSync(VISITORS, 'utf8'));
 
@@ -86,6 +87,6 @@ const sat = buildSaturation(records, visitors, stay);
 const generated = new Date().toISOString();
 writeFileSync(
   join(OUT, 'saturation.json'),
-  JSON.stringify({ generated, stayYm: stay?.baseYm ?? null, poolSize: sat.poolSize, bySgg: sat.bySgg }),
+  JSON.stringify({ generated, stayYm: stay?.baseYm ?? null, poolSize: sat.poolSize, areaRooms: sat.areaRooms, bySgg: sat.bySgg }),
 );
 console.log(`완료: 시군구 ${Object.keys(sat.bySgg).length}곳 (백분위 모집단 ${sat.poolSize}) → web/data/saturation.json`);

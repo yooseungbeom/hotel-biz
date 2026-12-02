@@ -102,7 +102,7 @@ const dupCount = markDuplicates(all);
 const aggs = aggregate(all);
 
 // listings: 전체 필드 보존본 (재집계 등 로컬 도구용 — 배포 대상 아님)
-const FIELDS = ['name', 'cat', 'svc', 'status', 'open', 'close', 'lng', 'lat', 'rooms', 'sido', 'sgg', 'dong', 'addr'];
+const FIELDS = ['name', 'cat', 'svc', 'status', 'open', 'close', 'lng', 'lat', 'rooms', 'sido', 'sgg', 'dong', 'addr', 'area'];
 const kept = all.filter((r) => !r.dup);
 const rows = kept.map((r) => FIELDS.map((f) => r[f] ?? null));
 
