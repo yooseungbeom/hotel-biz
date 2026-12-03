@@ -167,7 +167,7 @@ function ordinanceVerdict(zone, kind, input) {
   if (o.none) return o.changed ? { v: 'cond', text: `${zone}: ${changedNote(o)} ${head} — ${o.note}` } : { v: 'ok', text: `${zone}: ${head} — ${o.note}` };
   // 조례가 이 상업지역의 숙박 거리를 정하지 않은 경우: 시행령의 '조례로 정하는 거리 밖' 예외를 쓸 수 없어 거리만으로 가능 판정을 내지 않는다
   if (o.undef) {
-    return { v: 'cond', text: `${zone}: ${o.name} ${o.undef}(${ordVer(o)}). 국토계획법 시행령은 일반·생활숙박시설을 '조례로 정하는 거리 밖'일 때만 허용하는데 그 거리가 정해져 있지 않아, 공원·녹지·지형지물로 주거지역과 차단된 경우가 아니면 허용 근거가 분명하지 않습니다 — 지자체 확인이 필요합니다.` };
+    return { v: 'cond', text: `${zone}: ${o.changed ? `${changedNote(o)} ` : ''}${o.name} ${o.undef}(${ordVer(o)}). 국토계획법 시행령은 일반·생활숙박시설을 '조례로 정하는 거리 밖'일 때만 허용하는데 그 거리가 정해져 있지 않아, 공원·녹지·지형지물로 주거지역과 차단된 경우가 아니면 허용 근거가 분명하지 않습니다 — 지자체 확인이 필요합니다.` };
   }
   const rule = o[kind];
   const rd = input.resDist;

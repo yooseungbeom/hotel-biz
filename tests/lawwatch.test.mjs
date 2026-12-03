@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   dnum, dotDate, promNo, parseOrdinPage, parseOrdinHistory, ordinStatus,
-  parseLawPage, parseLawHistory, articleText, bylList, textHash, lawStatus, summarize,
+  parseLawPage, parseLawHistory, articleText, bylList, textHash, lawStatus, summarize, mergeRow,
 } from '../collector/lawwatch-lib.mjs';
 
 test('dnum·dotDate: 시행일 표기를 서로 바꾼다', () => {
@@ -156,4 +156,50 @@ test('summarize: 시행 예정 개정본에서 인용 조문이 바뀌면 미리
   assert.deepEqual(s.upcoming, ['농어촌정비법 2027.10.28 시행 예정(제22117호) — 인용 조문 바뀜: 제86조', '건축법 2027.2.12 시행 예정(제21880호) — 인용 조문 변동 없음', '관광진흥법 2027.2.1 시행 예정(제21087호) — 인용 조문 바뀜: 제3조']);
   assert.equal(s.ok, true); // 예정은 아직 현행이 아니므로 판정에는 영향 없음
   assert.deepEqual(s.upcomingChanged, ['관광진흥법 2027.2.1(제21087호) 제3조', '농어촌정비법 2027.10.28(제22117호) 제86조']); // 시행일이 이른 것부터
+});
+
+// ── 조회 실패가 개정 감지를 지우지 않게: 실패한 행은 마지막으로 확인된 상태를 이어받는다 ──
+test('mergeRow: 오늘 대조한 행에는 대조일을 적는다', () => {
+  const r = mergeRow({ name: 'A시 도시계획 조례', table: { ver: '제1호', date: '2026.1.1' }, status: 'same', upcoming: [] }, null, '20261204');
+  assert.equal(r.checkedAt, '20261204');
+  assert.equal(r.failed, undefined);
+});
+
+test('mergeRow: 오늘 조회에 실패하면 직전에 확인된 상태(개정됨 포함)를 이어받고 실패 표시를 남긴다', () => {
+  const prev = { name: 'A시 도시계획 조례', table: { ver: '제1호', date: '2026.1.1' }, status: 'changed', cur: { ver: '제2호', date: '2026.12.1' }, upcoming: [], checkedAt: '20261203' };
+  const today = { name: 'A시 도시계획 조례', table: { ver: '제1호', date: '2026.1.1' }, status: 'unknown', upcoming: [], error: 'HTTP 503' };
+  const r = mergeRow(today, prev, '20261204');
+  assert.equal(r.status, 'changed'); // 개정 표시가 풀리지 않는다
+  assert.deepEqual(r.cur, { ver: '제2호', date: '2026.12.1' });
+  assert.equal(r.failed, true);
+  assert.equal(r.checkedAt, '20261203'); // 마지막으로 실제 확인한 날
+  assert.equal(r.error, 'HTTP 503');
+});
+
+test('mergeRow: 그 사이 표(또는 기준)를 고쳤으면 옛 상태를 이어받지 않는다', () => {
+  const prev = { name: 'A시 도시계획 조례', table: { ver: '제1호', date: '2026.1.1' }, status: 'changed', cur: { ver: '제2호', date: '2026.12.1' }, upcoming: [], checkedAt: '20261203' };
+  const fixed = { name: 'A시 도시계획 조례', table: { ver: '제2호', date: '2026.12.1' }, status: 'unknown', upcoming: [], error: 'timeout' };
+  const r = mergeRow(fixed, prev, '20261204');
+  assert.equal(r.status, 'unknown');
+  assert.equal(r.failed, true);
+  // 법령은 기준 머리말(baseHead)로 가린다
+  const lp = { name: '건축법', baseHead: '[시행 2026. 11. 12.] [법률 제21880호]', status: 'changed', changedItems: ['제11조'], checkedAt: '20261203' };
+  assert.equal(mergeRow({ name: '건축법', baseHead: '[시행 2026. 11. 12.] [법률 제21880호]', status: 'unknown', changedItems: [], error: 'x' }, lp, '20261204').status, 'changed');
+  assert.equal(mergeRow({ name: '건축법', baseHead: '[시행 2027. 2. 12.] [법률 제21880호]', status: 'unknown', changedItems: [], error: 'x' }, lp, '20261204').status, 'unknown');
+  // 직전 기록이 없으면 그대로 unknown
+  assert.equal(mergeRow({ name: 'B', table: { ver: '제1호', date: '2026.1.1' }, status: 'unknown', upcoming: [] }, null, '20261204').status, 'unknown');
+});
+
+test('summarize: 이어받은 개정은 계속 changed로 세고, 오늘 대조하지 못한 건수는 unknown으로 센다', () => {
+  const s = summarize({
+    ordinances: [
+      { name: 'A시 도시계획 조례', status: 'changed', failed: true, cur: { ver: '제2호', date: '2026.12.1' }, upcoming: [] },
+      { name: 'B시 도시계획 조례', status: 'same', failed: true, upcoming: [] },
+      { name: 'C시 도시계획 조례', status: 'same', upcoming: [] },
+    ],
+    laws: [{ name: '건축법', status: 'unknown', failed: true, changedItems: [] }],
+  });
+  assert.deepEqual(s.changed, ['A시 도시계획 조례(제2호, 2026.12.1 시행)']);
+  assert.equal(s.unknown, 3);
+  assert.equal(s.ok, false);
 });

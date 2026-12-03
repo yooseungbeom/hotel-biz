@@ -28,6 +28,49 @@ export function recentMonths(n, today = new Date(), lagDays = 4) {
   return out;
 }
 
+// ── 공표 지연 대응 ─────────────────────────────────────────
+// 원본(일 단위)은 약 30일 늦게 채워진다 — 2026-12-04 확인: 그날 조회에 11월 3일분까지만 있었다.
+// 달력만 보고 '지난달'까지 받으면 며칠치뿐인 달이 한 달 합계로 들어가 수요 지표가 통째로 틀어지므로,
+// 후보 달을 넉넉히 받은 뒤 '그 달의 모든 날에 자료가 있는 달'까지만 쓴다(공표가 빨라지면 저절로 따라간다).
+
+/** 원본 행 → 달별 {days: 자료가 있는 날 수, of: 그 달의 날 수, complete}. 하루치가 그 달 중앙값의 절반 미만이면 일부만 올라온 날로 보고 세지 않는다 */
+export function dayCoverage(items) {
+  const perDay = {};
+  for (const it of items || []) {
+    const ymd = String(it.baseYmd || '');
+    if (ymd.length !== 8) continue;
+    perDay[ymd] = (perDay[ymd] || 0) + 1;
+  }
+  const byMonth = {};
+  for (const [ymd, n] of Object.entries(perDay)) (byMonth[`${ymd.slice(0, 4)}-${ymd.slice(4, 6)}`] ??= []).push(n);
+  const out = {};
+  for (const [ym, counts] of Object.entries(byMonth)) {
+    const sorted = [...counts].sort((a, b) => a - b);
+    const median = sorted[sorted.length >> 1];
+    const days = counts.filter((n) => n >= median * 0.5).length;
+    const [y, m] = ym.split('-').map(Number);
+    const of = new Date(y, m, 0).getDate();
+    out[ym] = { days, of, complete: days === of };
+  }
+  return out;
+}
+
+/**
+ * 후보 달(오름차순) 가운데 마지막으로 다 찬 달에서 끝나는 n개월 창.
+ * 최근 달이 덜 찼으면 버리고(dropped), 창 안쪽 달이 비었거나 덜 찼으면 수집 실패로 본다(ok=false).
+ */
+export function pickWindow(candidates, cov, n) {
+  let end = candidates.length - 1;
+  const dropped = [];
+  while (end >= 0 && !cov[candidates[end]]?.complete && dropped.length < 3) { dropped.unshift(candidates[end]); end -= 1; }
+  if (end < 0 || !cov[candidates[end]]?.complete) return { ok: false, months: [], dropped, reason: `최근 ${dropped.length}개월(${dropped.join(', ')})이 모두 덜 참 — 공표가 크게 밀렸거나 수집 실패` };
+  const months = candidates.slice(Math.max(0, end - n + 1), end + 1);
+  const bad = months.filter((m) => !cov[m]?.complete);
+  if (months.length < n) return { ok: false, months, dropped, reason: `후보 달이 모자람(${months.length}/${n})` };
+  if (bad.length) return { ok: false, months, dropped, reason: `창 안의 ${bad.map((m) => `${m}(${cov[m]?.days ?? 0}/${cov[m]?.of ?? '?'}일)`).join(', ')} 자료가 덜 참 — 수집 실패로 보고 저장하지 않음` };
+  return { ok: true, months, dropped };
+}
+
 function emptyNode(n) {
   return { local: new Array(n).fill(0), out: new Array(n).fill(0), frgn: new Array(n).fill(0) };
 }
@@ -74,14 +117,16 @@ export function aggregateVisitors(items, months) {
  * 광역지자체 일 단위 원본 행(metcoRegnVisitrDDList: areaCode 2자리) → 시·도 월 합계 {sido, nat, breaks}.
  * 2026-12-03 확인(공식 설명 + 실측): 기초·광역은 집계 기준이 달라 기초 값을 더해 시·도 값을 만들 수 없다
  * (2026-10-15 서울 외지인: 광역 공식 158만 vs 자치구 합 589만 — 3.7배). 시·도 값은 이 광역 집계를 쓴다.
- * 전국 = 시·도 광역 집계의 합. breaks: 한 시·도가 창 안에서 다른 코드로 바뀐 달(전남광주 통합 29·46 → 12) — 그 달 전후는 기준이 달라 비교 불가.
+ * 전국 = 시·도 광역 집계의 합. breaks: 한 시·도가 창 안에서 새 코드로 바뀐 달(전남광주 통합 29·46 → 12) — 그 달 전후는 기준이 달라 비교 불가.
+ * days: 시·도별로 달마다 자료가 있는 날 수 — 빠진 날이 있으면 그 달 합계가 작게 나오므로 호출 쪽에서 광역 값을 쓸지 정한다.
  */
 export function aggregateMetro(items, months) {
   const mIdx = new Map(months.map((m, i) => [m, i]));
   const n = months.length;
   const nat = emptyNode(n);
   const sido = {};
-  const firstByCode = {}; // 시·도 → {코드: 처음 나온 월 인덱스}
+  const firstByCode = {}; // 시·도 → {코드: 처음 쓰인 월 인덱스}
+  const daySets = {}; // 시·도 → 월 인덱스별 날짜 집합
   // 새 코드 행이 있는 날 — 그 날의 옛 코드 행은 같은 지역을 두 번 세는 것이므로 버린다
   const seen = new Set();
   for (const it of items) seen.add(`${String(it.areaCode || '').slice(0, 2)}|${it.baseYmd}`);
@@ -101,18 +146,22 @@ export function aggregateMetro(items, months) {
     nat[key][mi] += num;
     const f = (firstByCode[sd] ??= {});
     if (f[code] == null || mi < f[code]) f[code] = mi;
+    ((daySets[sd] ??= months.map(() => new Set()))[mi]).add(ymd);
   }
   const round = (node) => { for (const k of ['local', 'out', 'frgn']) node[k] = node[k].map((v) => Math.round(v)); };
   round(nat);
   for (const v of Object.values(sido)) round(v);
+  // 전환 월 = 새 코드(METRO_SUCCESSOR의 값)가 처음 쓰인 달. 그보다 앞선 달에 옛 코드가 쓰였을 때만 전환으로 본다
+  // (새 코드 행이 빠진 날에 옛 코드 행이 남아 있어도 전환 월이 뒤로 밀리지 않는다)
+  const NEW_CODES = new Set(Object.values(METRO_SUCCESSOR));
   const breaks = {};
   for (const [sd, f] of Object.entries(firstByCode)) {
-    const firsts = Object.values(f);
-    if (firsts.length < 2) continue;
-    const latest = Math.max(...firsts); // 새 코드가 처음 나온 달
-    if (latest > 0) breaks[sd] = months[latest];
+    const newFirst = Math.min(...Object.entries(f).filter(([c]) => NEW_CODES.has(c)).map(([, i]) => i), Infinity);
+    const oldFirst = Math.min(...Object.entries(f).filter(([c]) => METRO_SUCCESSOR[c]).map(([, i]) => i), Infinity);
+    if (Number.isFinite(newFirst) && newFirst > 0 && oldFirst < newFirst) breaks[sd] = months[newFirst];
   }
-  return { nat, sido, breaks, overlapDropped };
+  const days = Object.fromEntries(Object.entries(daySets).map(([sd, sets]) => [sd, sets.map((x) => x.size)]));
+  return { nat, sido, breaks, overlapDropped, days };
 }
 
 /**

@@ -374,3 +374,10 @@ test('judge: 백분위 구간(pctLo~pctHi)으로 판정 — 모든 업소가 객
   assert.ok(one.desc.includes('상위 10%'));
   assert.equal(one.band.range, undefined);
 });
+
+test('boundsOf: 의료관광호텔업의 법정 하한은 20실(관광호텔업 30실과 헷갈리지 않는다)', () => {
+  const B = { caps: { 'tourist/hotel': { n: 100, p95: 340 } }, areaPerRoom: {} };
+  assert.deepEqual(boundsOf({ svc: 'tourist', cat: 'hotel', uptae: '의료관광호텔업' }, B), [20, 340]);
+  assert.deepEqual(boundsOf({ svc: 'tourist', cat: 'hotel', uptae: '관광호텔업' }, B), [30, 340]);
+  assert.deepEqual(boundsOf({ svc: 'tourist', cat: 'hotel', uptae: '수상관광호텔업' }, B), [30, 340]);
+});

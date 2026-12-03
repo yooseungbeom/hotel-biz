@@ -23,7 +23,9 @@ export const VWORLD_KEY_EXPIRES = '2027-05-30'; // 브이월드 인증키 만료
  */
 export function buildSources(d = {}) {
   const vTo = d.visitors?.months?.at(-1) ?? null;
-  const iTo = d.inbound?.months?.at(-1) ?? null;
+  // 방한객: 달력상 마지막 달이 아니라 값이 들어 있는 마지막 달(공표 전인 달은 값이 비어 있다)
+  const iIdx = d.inbound?.total ? d.inbound.total.findLastIndex((v) => v != null && v > 0) : (d.inbound?.months?.length ?? 0) - 1;
+  const iTo = iIdx >= 0 ? d.inbound?.months?.[iIdx] ?? null : null;
   const stayYm = d.saturation?.stayYm ? `${String(d.saturation.stayYm).slice(0, 4)}-${String(d.saturation.stayYm).slice(4, 6)}` : null;
   const lw = d.lawwatch;
   const lawAlert = lw?.summary?.changed?.length
@@ -37,7 +39,7 @@ export function buildSources(d = {}) {
       auto: 'daily', asOf: ymText(vTo), updated: kstDate(d.visitors?.generated), maxAgeDays: 4, staleAfter: vTo ? addMonths(vTo, 4) : null,
       note: d.visitors && d.visitors.basis?.sido !== '광역지자체 집계' ? '이번 수집에서 광역 집계를 받지 못해 시·도 값은 시군구 합산' : null },
     { id: 'stay', name: '숙박 비중 지수', provider: '한국관광공사 관광 수요 지수', use: '숙박 비중 신호(상대 지수)',
-      auto: 'daily', asOf: ymText(stayYm), updated: kstDate(d.saturation?.generated), maxAgeDays: 4, staleAfter: stayYm ? addMonths(stayYm, 4) : null },
+      auto: 'daily', asOf: ymText(stayYm), updated: stayYm ? kstDate(d.saturation?.generated) : null, maxAgeDays: 4, staleAfter: stayYm ? addMonths(stayYm, 4) : null },
     { id: 'inbound', name: '방한 외래관광객', provider: '한국관광공사 출입국관광통계', use: '전국 외래객 추세',
       auto: 'daily', asOf: ymText(iTo), updated: kstDate(d.inbound?.generated), maxAgeDays: 4, staleAfter: iTo ? addMonths(iTo, 4) : null },
     { id: 'trades', name: '숙박시설 실거래가', provider: '국토교통부 실거래가 공개시스템', use: '매물 분석의 주변 거래',
@@ -55,7 +57,7 @@ export function buildSources(d = {}) {
       auto: 'manual', asOf: d.ivsParty?.year ? `${d.ivsParty.year}년` : null, updated: d.ivsParty?.extracted ?? null, staleAfter: yearly(d.ivsParty?.year),
       note: '원자료가 파일로만 공개돼 해마다 직접 집계' },
     { id: 'ivsQ', name: '외래관광객조사 분기 잠정치', provider: '문화체육관광부(관광지식정보시스템 보고서)', use: '올해 분기 흐름 참고',
-      auto: 'manual', asOf: d.ivsQ?.quarters?.length ? `${String(d.ivsQ.extracted || '').slice(0, 4)}년 ${d.ivsQ.quarters.at(-1)}분기(잠정)` : null,
+      auto: 'manual', asOf: d.ivsQ?.quarters?.length ? `${d.ivsQ.year ?? String(d.ivsQ.extracted || '').slice(0, 4)}년 ${d.ivsQ.quarters.at(-1)}분기(잠정)` : null,
       updated: d.ivsQ?.extracted ?? null, staleAfter: addDays(d.ivsQ?.extracted, 150), note: '보고서(PDF)로만 공개돼 분기마다 직접 입력' },
     { id: 'stations', name: '도시철도 역 좌표', provider: '국가철도공단 전국도시철도역사정보표준데이터', use: '매물 주변 역',
       auto: 'manual', asOf: d.stations?.asOf ?? null, updated: d.stations?.asOf ?? null, staleAfter: addDays(d.stations?.asOf, 548),

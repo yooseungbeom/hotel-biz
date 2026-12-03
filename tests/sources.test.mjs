@@ -57,14 +57,14 @@ test('buildSources: 수집 결과 파일의 날짜로 자료 현황 목록을 �
     meta: { generated: '2026-12-03T18:30:00.000Z', records: 140227 },
     visitors: { generated: '2026-12-03T18:40:00.000Z', months: ['2026-09', '2026-10'], basis: { sido: '광역지자체 집계' } },
     saturation: { generated: '2026-12-03T18:41:00.000Z', visitorsTo: '2026-10', stayYm: '202610', poolSize: 248 },
-    inbound: { generated: '2026-12-03T18:42:00.000Z', months: ['2026-09', '2026-10'] },
+    inbound: { generated: '2026-12-03T18:42:00.000Z', months: ['2026-09', '2026-10', '2026-11'], total: [2060871, 2150000, null] }, // 11월은 아직 공표 전
     tradesState: { lastRun: '2026-12-03T18:50:00.000Z' },
     onbid: { updated: '2026-12-03T18:55:00.000Z', items: [1, 2, 3] },
     schools: { updated: '2026-11-30T14:10:04.878Z', kinderUpdated: '2026-12-01T06:37:24.999Z', items: [] },
     ivsLodging: { fetched: '2026-12-02', year: 2025 },
     korLodging: { fetched: '2026-12-02', year: 2025 },
     ivsParty: { year: 2025, extracted: '2026-12-01' },
-    ivsQ: { extracted: '2026-12-01', quarters: [1, 2, 3] },
+    ivsQ: { year: 2026, extracted: '2027-01-05', quarters: [1, 2, 3] }, // 해가 바뀐 뒤에 입력해도 조사 연도는 2026
     stations: { asOf: '2026-06-30', rows: [1, 2] },
     lawwatch: { generated: '2026-12-03T18:58:00.000Z', verifiedAt: '2026-12-03', summary: { total: 45, changed: ['B시 도시계획 조례(제2호, 2027.1.1 시행)'], upcoming: [], unknown: 0, ok: false } },
   });
@@ -79,6 +79,8 @@ test('buildSources: 수집 결과 파일의 날짜로 자료 현황 목록을 �
   assert.equal(by.ivsParty.auto, 'manual');
   assert.equal(by.ivsParty.updated, '2026-12-01'); // 집계한 날은 파일에 적힌 값만 쓴다(지어내지 않음)
   assert.equal(by.ivsQ.asOf, '2026년 3분기(잠정)');
+  assert.equal(by.inbound.asOf, '2026년 10월'); // 값이 있는 마지막 달(달력상 마지막 달이 아님)
+  assert.equal(by.inbound.staleAfter, '2027-02-01');
   assert.equal(by.stations.auto, 'manual');
   assert.equal(by.stations.staleAfter, '2027-12-30');
   assert.match(by.law.alert, /개정/);
@@ -88,4 +90,7 @@ test('buildSources: 수집 결과 파일의 날짜로 자료 현황 목록을 �
   // 파일이 없으면 updated가 비어 '확인 불가'로 보이게 한다
   const none = Object.fromEntries(buildSources({}).map((x) => [x.id, x]));
   assert.equal(none.visitors.updated, null);
+  // 숙박 비중 지수를 못 받은 날(포화도 파일은 있지만 stayYm 없음)은 '받은 날'을 비워 확인 불가로 보이게 한다
+  const noStay = Object.fromEntries(buildSources({ saturation: { generated: '2026-12-03T18:41:00.000Z', stayYm: null } }).map((x) => [x.id, x]));
+  assert.equal(noStay.stay.updated, null);
 });

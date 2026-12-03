@@ -73,6 +73,10 @@ if (existsSync(join(D, 'stations.json'))) {
 const notes = []; // 배포를 막지는 않지만 눈에 띄어야 하는 것
 if (existsSync(join(D, 'visitors.json'))) {
   const V = load('visitors.json');
+  // 달마다 자료가 있는 시군구 수 — 덜 찬 달이나 빈 달이 섞이면 수요 지표·포화도가 통째로 틀어진다(수집기는 다 찬 달만 쓰게 돼 있음)
+  const perMonth = V.months.map((_, i) => Object.values(V.sgg).filter((n) => (n.local[i] || 0) + (n.out[i] || 0) + (n.frgn[i] || 0) > 0).length);
+  const thin = V.months.filter((_, i) => perMonth[i] < 200);
+  add({ name: '방문자: 모든 달에 시군구 200곳 이상 자료', ok: V.months.length >= 12 && !thin.length, detail: thin.length ? `자료가 빈 달 ${thin.join(',')}` : `${V.months[0]}~${V.months.at(-1)} · 달마다 ${Math.min(...perMonth)}~${Math.max(...perMonth)}곳` });
   if (V.basis) {
     if (V.basis.sido !== '광역지자체 집계') notes.push('방문자: 광역 집계를 받지 못해 시·도 값이 시군구 합산입니다(화면에 표시됨)');
     else {

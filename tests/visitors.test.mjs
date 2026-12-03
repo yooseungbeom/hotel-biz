@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recentMonths, aggregateVisitors, aggregateMetro, lawdCodes, acceptCodes } from '../collector/visitors-lib.mjs';
+import { recentMonths, aggregateVisitors, aggregateMetro, lawdCodes, acceptCodes, dayCoverage, pickWindow } from '../collector/visitors-lib.mjs';
 
 test('recentMonths: 지연 감안해 직전 완결 월까지 24개', () => {
   const m = recentMonths(24, new Date('2026-11-28T00:00:00Z'), 4);
@@ -133,4 +133,63 @@ test('acceptCodes: 새 코드표가 터무니없이 줄었으면(수집 일부 �
   assert.equal(acceptCodes(prev, prev.slice(0, 150)), false);
   assert.equal(acceptCodes(prev, []), false);
   assert.equal(acceptCodes(null, prev), true); // 처음 만들 때
+});
+
+// ── 공표 지연: 원본은 약 30일 늦게 채워진다(2026-12-04 확인: 11월 3일분까지만 있음) — 날짜가 다 찬 달까지만 쓴다 ──
+const dayRows = (ym, days, perDay = 3) => days.flatMap((d) => Array.from({ length: perDay }, (_, i) => ({ signguCode: String(11110 + i), baseYmd: `${ym.replace('-', '')}${String(d).padStart(2, '0')}`, touDivCd: '1', touNum: '10' })));
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+test('dayCoverage: 달별로 자료가 있는 날 수와 그 달의 날 수', () => {
+  const cov = dayCoverage([...dayRows('2026-10', range(1, 31)), ...dayRows('2026-11', [1, 2, 3])]);
+  assert.deepEqual(cov['2026-10'], { days: 31, of: 31, complete: true });
+  assert.deepEqual(cov['2026-11'], { days: 3, of: 30, complete: false });
+  assert.equal(cov['2026-12'], undefined);
+});
+
+test('dayCoverage: 하루치가 평소의 절반도 안 되는 날이 있으면(일부만 올라온 날) 그 달은 덜 찬 것으로 본다', () => {
+  const rows = [...dayRows('2026-10', range(1, 30), 10), ...dayRows('2026-10', [31], 2)];
+  assert.equal(dayCoverage(rows)['2026-10'].complete, false);
+});
+
+test('pickWindow: 후보 달 가운데 마지막으로 다 찬 달에서 끝나는 n개월 — 덜 찬 최근 달은 버린다', () => {
+  const cand = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'];
+  const full = (ym) => { const [y, m] = ym.split('-').map(Number); return range(1, new Date(y, m, 0).getDate()); };
+  const items = [...cand.slice(0, 4).flatMap((ym) => dayRows(ym, full(ym))), ...dayRows('2026-11', [1, 2, 3])];
+  const w = pickWindow(cand, dayCoverage(items), 3);
+  assert.deepEqual(w.months, ['2026-08', '2026-09', '2026-10']);
+  assert.deepEqual(w.dropped, ['2026-11']);
+  assert.equal(w.ok, true);
+  // 11월이 다 차면 11월까지
+  const items2 = [...items, ...dayRows('2026-11', range(4, 30))];
+  assert.deepEqual(pickWindow(cand, dayCoverage(items2), 3).months, ['2026-09', '2026-10', '2026-11']);
+});
+
+test('pickWindow: 창 안쪽 달이 비었거나 덜 찼으면(수집 실패) ok=false — 그대로 저장하지 않는다', () => {
+  const cand = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'];
+  const full = (ym) => { const [y, m] = ym.split('-').map(Number); return range(1, new Date(y, m, 0).getDate()); };
+  const items = [...dayRows('2026-07', full('2026-07')), ...dayRows('2026-08', full('2026-08')), /* 9월 없음 */ ...dayRows('2026-10', full('2026-10'))];
+  const w = pickWindow(cand, dayCoverage(items), 3);
+  assert.equal(w.ok, false);
+  assert.match(w.reason, /2026-09/);
+  // 최근 석 달이 모두 덜 찼으면(공표가 크게 밀림) 실패로 본다
+  assert.equal(pickWindow(cand, dayCoverage(dayRows('2026-07', full('2026-07'))), 3).ok, false);
+});
+
+test('aggregateMetro: 전환 월은 새 코드가 처음 쓰인 달 — 새 코드가 없는 날에 옛 코드 행이 남아 있어도 뒤로 밀리지 않는다', () => {
+  const row = (areaCode, ymd, div, n) => ({ areaCode, baseYmd: ymd, touDivCd: String(div), touNum: String(n) });
+  const items = [
+    row('29', '20260615', 2, 10), row('46', '20260615', 2, 20),
+    row('12', '20260701', 2, 25),
+    row('29', '20260802', 2, 5), row('46', '20260802', 2, 6), // 8월 2일: 새 코드 행이 빠진 날 — 옛 코드로 채워짐
+    row('12', '20260803', 2, 26),
+  ];
+  const r = aggregateMetro(items, ['2026-06', '2026-07', '2026-08']);
+  assert.deepEqual(r.breaks, { 전남광주: '2026-07' });
+});
+
+test('aggregateMetro: 달마다 시·도별로 자료가 있는 날 수를 함께 돌려준다(빠진 날이 있으면 광역 값을 쓰지 않으려고)', () => {
+  const row = (areaCode, ymd) => ({ areaCode, baseYmd: ymd, touDivCd: '2', touNum: '1' });
+  const r = aggregateMetro([row('11', '20261001'), row('11', '20261002'), row('26', '20261001')], ['2026-10']);
+  assert.deepEqual(r.days['서울'], [2]);
+  assert.deepEqual(r.days['부산'], [1]);
 });

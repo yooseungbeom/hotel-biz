@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { loadServiceKey } from './config.mjs';
-import { recentMonths, aggregateVisitors, aggregateMetro, restoreSaved, lawdCodes, acceptCodes } from './visitors-lib.mjs';
+import { recentMonths, aggregateVisitors, aggregateMetro, restoreSaved, lawdCodes, acceptCodes, dayCoverage, pickWindow } from './visitors-lib.mjs';
 
 const KEY = loadServiceKey();
 if (!KEY) {
@@ -58,13 +58,14 @@ const itemsOf = (body) => {
   return Array.isArray(it) ? it : it && typeof it === 'object' ? [it] : [];
 };
 
-const months = recentMonths(N_MONTHS);
-console.log(`방문자수 수집: ${months[0]} ~ ${months[months.length - 1]}`);
+// 원본은 약 30일 늦게 채워진다 — 지난달까지 후보로 받은 뒤, 날짜가 다 찬 달에서 끝나는 창만 쓴다(아래 pickWindow)
+const candidates = recentMonths(N_MONTHS + 2, new Date(), 0);
+console.log(`방문자수 수집(후보): ${candidates[0]} ~ ${candidates[candidates.length - 1]}`);
 
 const t0 = Date.now();
-const all = [];
+const fetched = [];
 try {
-  for (const month of months) {
+  for (const month of candidates) {
     const [y, m] = month.split('-').map(Number);
     const startYmd = `${month.replace('-', '')}01`;
     const endYmd = `${month.replace('-', '')}${new Date(y, m, 0).getDate()}`;
@@ -76,7 +77,7 @@ try {
       total = Number(body.totalCount) || 0;
       const items = itemsOf(body);
       if (!items.length) break;
-      all.push(...items);
+      fetched.push(...items);
       got += items.length;
       page += 1;
     }
@@ -95,10 +96,23 @@ try {
   throw e;
 }
 
-if (!all.length) {
+if (!fetched.length) {
   console.warn('수집된 행이 없습니다 — visitors.json을 갱신하지 않습니다.');
   process.exit(0);
 }
+
+// 날짜가 다 찬 달까지만: 덜 찬 최근 달은 버리고, 창 안쪽 달이 비었으면 수집 실패로 보고 마지막 성공본을 유지한다
+const cov = dayCoverage(fetched);
+const win = pickWindow(candidates, cov, N_MONTHS);
+if (!win.ok) {
+  console.error(`방문자수 수집 결과를 쓰지 않습니다: ${win.reason}`);
+  if (restoreSaved(SAVED, join(OUT, 'visitors.json'))) console.warn('마지막 성공본(data/visitors.json)으로 복원했습니다 — 다음 수집 때 다시 갱신합니다.');
+  process.exit(0);
+}
+const months = win.months;
+const monthSet = new Set(months);
+const all = fetched.filter((it) => monthSet.has(`${String(it.baseYmd).slice(0, 4)}-${String(it.baseYmd).slice(4, 6)}`));
+console.log(`사용할 창: ${months[0]} ~ ${months[months.length - 1]}` + (win.dropped.length ? ` (덜 찬 달 제외: ${win.dropped.map((m) => `${m} ${cov[m]?.days ?? 0}/${cov[m]?.of ?? '?'}일`).join(', ')})` : ''));
 
 const aggs = aggregateVisitors(all, months);
 
@@ -143,7 +157,15 @@ try {
     }
   }
   const mt = aggregateMetro(metro, months);
-  if (Object.keys(mt.sido).length >= 16) {
+  // 광역 값은 창의 모든 달·모든 날에 자료가 있을 때만 쓴다(빠진 날이 있으면 그 달 합계가 작게 나온다)
+  const short = [];
+  months.forEach((month, i) => {
+    const [y, m] = month.split('-').map(Number);
+    const of = new Date(y, m, 0).getDate();
+    for (const [sd, ds] of Object.entries(mt.days)) if (ds[i] !== of) short.push(`${sd} ${month} ${ds[i]}/${of}일`);
+  });
+  if (short.length) console.warn(`광역 집계에 빠진 날이 있음(${short.slice(0, 5).join(', ')}${short.length > 5 ? ` 외 ${short.length - 5}건` : ''}) — 기초 합산 유지`);
+  else if (Object.keys(mt.sido).length >= 16) {
     aggs.sido = mt.sido;
     aggs.nat = mt.nat;
     sidoBreaks = mt.breaks;

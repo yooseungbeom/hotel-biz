@@ -202,7 +202,7 @@ export function judge(m, dist = null) {
       const hi = satLv(pHi);
       const one = pLo === pHi;
       const val = rg ? `월 ${same(rg.vprLo, rg.vprHi, nf)}명/실` : `월 ${nf(S.vpr)}명/실`;
-      const rank = (p) => (p >= 0.5 ? `상위 ${Math.round((1 - p) * 100)}%` : `하위 ${Math.round(p * 100)}%`);
+      const rank = (p) => (p >= 0.5 ? `상위 ${Math.max(1, Math.round((1 - p) * 100))}%` : `하위 ${Math.max(1, Math.round(p * 100))}%`); // 맨 끝은 0%가 아니라 1%로
       // 첫 줄: 짧은 결론
       const where = one ? `객실 1실당 방문자 전국 ${rank(pLo)}` : `전국 백분위 ${Math.round(pLo * 100)}~${Math.round(pHi * 100)}%`;
       // 계산 근거: 실제 숫자와 방법(추정 없음, 상한은 가정)

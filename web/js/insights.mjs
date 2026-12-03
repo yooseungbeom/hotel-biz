@@ -49,6 +49,16 @@ export function maskBefore(node, months, breakYm) {
 }
 
 /**
+ * 노드에서 다른 노드들을 달별로 뺀 새 노드. 전국 값(시·도 광역 집계의 합)의 전년 비교에서
+ * 집계 단위가 바뀐 시·도(통합 전후가 다른 기준)를 두 해 모두에서 빼고 같은 기준끼리 견주는 데 쓴다. 뺄 것이 없으면 원래 노드.
+ */
+export function subtractNodes(node, others) {
+  if (!node || !others?.length) return node;
+  const sub = (k) => (node[k] || []).map((v, i) => v - others.reduce((a, o) => a + (o?.[k]?.[i] || 0), 0));
+  return { ...node, local: sub('local'), out: sub('out'), frgn: sub('frgn') };
+}
+
+/**
  * 수요 지표: 최근 12개월 가운데 자료가 있는 달의 합·외지인 비중·외국인 비중, 전년 대비(두 해 모두 열두 달이 찼을 때만).
  * 반환 {last12, months12, partial, since, yoy, outRatio, frgnRatio, frgnYoy} — 최근 달 자료가 없으면(폐지 구역) null.
  */

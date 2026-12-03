@@ -137,7 +137,26 @@ export function lawStatus(base, cur) {
   return { status: changedItems.length ? 'changed' : 'amended', changedItems, head: cur.head };
 }
 
-/** 화면·알림용 요약 */
+/**
+ * 오늘 결과 행(row)과 직전 기록(prev)을 합친다.
+ *  - 오늘 대조에 성공한 행: 대조일(checkedAt)을 적는다.
+ *  - 오늘 조회에 실패한 행(status 'unknown'): 직전에 확인된 상태를 그대로 이어받고 failed 표시를 남긴다.
+ *    조회 실패 한 번에 '개정됨' 표시가 풀려 옛 표 기준의 가능·불가 판정이 다시 나가는 일을 막는다.
+ *    단, 그 사이 표(조례: ver·date)나 기준(법령: baseHead)을 고쳤으면 옛 상태는 더는 맞지 않으므로 이어받지 않는다.
+ */
+export function mergeRow(row, prev, today) {
+  if (row.status !== 'unknown') return { ...row, checkedAt: today };
+  const sameBasis = prev && (row.table
+    ? prev.table?.ver === row.table.ver && prev.table?.date === row.table.date
+    : (prev.baseHead ?? null) === (row.baseHead ?? null));
+  if (sameBasis && prev.status && prev.status !== 'unknown') {
+    const { failed: _f, error: _e, ...kept } = prev;
+    return { ...kept, failed: true, ...(row.error ? { error: row.error } : {}) };
+  }
+  return { ...row, failed: true };
+}
+
+/** 화면·알림용 요약 — changed에는 이어받은 개정도 들어가고, unknown은 '오늘 대조하지 못한 건수'다 */
 export function summarize(w) {
   const ords = w?.ordinances || [];
   const laws = w?.laws || [];
@@ -153,6 +172,6 @@ export function summarize(w) {
   // 시행 예정본에서 인용 조문이 바뀌는 것 — 시행일 전에 표·문구를 고쳐야 하는 목록
   const upcomingChanged = laws.flatMap((l) => (l.upcoming || []).filter((u) => u.changedItems?.length).map((u) => ({ ef: u.ef, t: `${l.name} ${dotDate(u.ef)}(${u.no}) ${u.changedItems.join('·')}` })))
     .sort((a, b) => a.ef.localeCompare(b.ef)).map((x) => x.t); // 시행일이 이른 것부터
-  const unknown = ords.filter((o) => o.status === 'unknown').length + laws.filter((l) => l.status === 'unknown').length;
+  const unknown = [...ords, ...laws].filter((x) => x.failed || x.status === 'unknown').length;
   return { total: ords.length + laws.length, changed, upcoming, upcomingChanged, unknown, ok: changed.length === 0 && unknown === 0 };
 }

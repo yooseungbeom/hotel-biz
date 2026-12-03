@@ -211,3 +211,10 @@ test('pillLabel: 판정이 없는 신호는 이유에 맞는 말을 쓴다 — �
   assert.equal(p({ yoy: null, yoyNote: '신설 행정구역 — 자료가 4개월뿐이라 전년 비교 불가' }, 'demand'), '비교 불가');
   assert.equal(p({ survival: 0.9, survN: 5 }, 'survival'), '판정 보류');
 });
+
+test('judge: 포화도 순위 문구에 "상위 0%"·"하위 0%"가 나오지 않는다(맨 끝은 1%로)', () => {
+  const top = sig(judge({ sat: { vpr: 9000, rooms: 100, cov: 1, pctLo: 1, pctHi: 1 } }), 'sat');
+  assert.ok(top.desc.includes('상위 1%') && !top.desc.includes('0%'), top.desc);
+  const bottom = sig(judge({ sat: { vpr: 5, rooms: 100, cov: 1, pctLo: 0, pctHi: 0 } }), 'sat');
+  assert.ok(bottom.desc.includes('하위 1%') && !bottom.desc.includes(' 0%'), bottom.desc);
+});

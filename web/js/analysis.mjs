@@ -4,7 +4,7 @@ import { groupedBars, hBars, lineChart } from './charts.mjs';
 import { fmtInt, fmtPct, ymKo, CATS, catLabel, scopeNote, selectedLevel } from './format.mjs';
 import { judge, quantile, rankOf, TH, BAND, pillLabel } from './signals.mjs';
 import { openPlaceList } from './placelist.mjs';
-import { roomsDistribution, seasonIndex, demandMetrics as demandOf, hasVisitorData, maskBefore } from './insights.mjs';
+import { roomsDistribution, seasonIndex, demandMetrics as demandOf, hasVisitorData, maskBefore, subtractNodes } from './insights.mjs';
 
 const ALL_CATS = CATS.map((c) => c.id);
 const state = { sido: '전국', sgg: '전체', dong: '전체', cats: new Set(ALL_CATS.filter((c) => c !== 'other')) };
@@ -317,7 +317,13 @@ function supplyMetrics(agg, cats) {
 /** 현재 선택 지역의 방문자 노드 (동 선택 시 시군구 자료로 대체) */
 function visitorsFor() {
   if (!visitorsData) return null;
-  if (state.sido === '전국') return { node: visitorsData.nat, scope: '전국', base: '전국', fixed: null, level: 'nat' };
+  if (state.sido === '전국') {
+    // 전국 = 시·도 광역 집계의 합. 창 안에서 집계 단위가 바뀐 시·도(통합 전후가 다른 기준)가 있으면
+    // 합계·비중은 그대로 두되, 전년 비교만 그 시·도를 두 해 모두에서 빼고 같은 기준끼리 한다
+    const excl = Object.keys(visitorsData.sidoBreaks || {}).filter((sd) => visitorsData.sido?.[sd]);
+    const yoyNode = excl.length ? subtractNodes(visitorsData.nat, excl.map((sd) => visitorsData.sido[sd])) : null;
+    return { node: visitorsData.nat, scope: '전국', base: '전국', fixed: null, level: 'nat', yoyNode, yoyExcl: excl };
+  }
   if (state.sgg === '전체') {
     // 시·도 값은 광역 공식 집계. 창 안에서 집계 단위가 바뀐 시·도(2026-07 전남·광주 통합)는 전환 뒤 자료만 쓴다
     const brk = visitorsData.sidoBreaks?.[state.sido] || null;
@@ -370,7 +376,7 @@ function saturationFor() {
   // 구 항목이 없거나 신설 구라 방문자 자료가 12개월 미만이면 시 전체 항목(구 합계 ÷ 시 전체 방문자)을 쓴다
   if ((!e || e.demMonths) && state.sgg.includes(' ')) {
     const city = satData.bySgg?.[`${state.sido}|${state.sgg.split(' ')[0]}`];
-    if (city) e = { ...city, stay: e?.stay ?? city.stay, stayPct: e?.stayPct ?? city.stayPct, viaCity: state.sgg.split(' ')[0] }; // 숙박 비중 지수는 구 자체 값을 유지
+    if (city) e = { ...city, stay: e?.stay ?? city.stay, stayPct: e?.stayPct ?? city.stayPct, viaCity: state.sgg.split(' ')[0], stayOwn: e?.stay != null }; // 숙박 비중 지수는 구 자체 값을 유지
   }
   return e || null;
 }
@@ -378,6 +384,13 @@ function saturationFor() {
 /** 수요 측 지표 — 자료가 있는 달만 사용(신설 행정구역 대응). insights.demandMetrics 참조 */
 function demandMetrics(node) {
   return demandOf(node, visitorsData.months.length, visitorsData.months);
+}
+/** 화면용 수요 지표 — 전국처럼 전년 비교용 노드(yoyNode)가 따로 있으면 증감만 그 노드로 계산한다 */
+function demandFor(vf) {
+  const dem = vf?.node ? demandMetrics(vf.node) : null;
+  if (!dem || !vf.yoyNode) return dem;
+  const c = demandMetrics(vf.yoyNode);
+  return { ...dem, yoy: c?.yoy ?? null, frgnYoy: c?.frgnYoy ?? null, yoyLast12: c?.last12 ?? null, prev12: c?.prev12 ?? null, yoyFrgn12: c?.frgn12 ?? null, frgnPrev12: c?.frgnPrev12 ?? null, yoyExcl: vf.yoyExcl };
 }
 /** 최근 12개월 가운데 방문자 자료가 있는 달 수 */
 function validMonths12(node) {
@@ -449,7 +462,8 @@ function renderCutoffs(dist) {
   if (dist.closure?.length) rows.push(`폐업률 좋음 ≤ ${p(q(dist.closure, 1 - BAND.good))} · 위험 ≥ ${p(q(dist.closure, 1 - BAND.bad))} (시군구 ${dist.closure.length}곳)`);
   if (dist.survival?.length) rows.push(`5년 생존율 좋음 ≥ ${p(q(dist.survival, BAND.good))} · 위험 ≤ ${p(q(dist.survival, BAND.bad))} (${dist.survival.length}곳)`);
   if (dist.supply?.length) rows.push(`공급 급증 주의 ≥ ${sp(q(dist.supply, BAND.boom))} (${dist.supply.length}곳)`);
-  if (dist.out?.length) rows.push(`외지인·외국인 비중 좋음 ≥ ${p(q(dist.out, BAND.good))} · 위험 ≤ ${p(q(dist.out, BAND.bad))} (${dist.outUnit || '시군구'} ${dist.out.length}곳)`);
+  if (dist.out?.length && dist.outRankOnly) rows.push(`외지인·외국인 비중: ${dist.outUnit} ${dist.out.length}곳 가운데 순위만 표시(판정 없음)`);
+  else if (dist.out?.length) rows.push(`외지인·외국인 비중 좋음 ≥ ${p(q(dist.out, BAND.good))} · 위험 ≤ ${p(q(dist.out, BAND.bad))} (${dist.outUnit || '시군구'} ${dist.out.length}곳)`);
   const fd = frgnDist();
   if (fd?.length) {
     const share = (f) => `${((fd.filter(f).length / fd.length) * 100).toFixed(0)}%`;
@@ -495,9 +509,9 @@ function renderSignals(agg, cats) {
   }
   const sup = supplyMetrics(agg, cats);
   const vf = visitorsFor();
-  const dem = vf?.node ? demandMetrics(vf.node) : null;
+  const dem = demandFor(vf);
   const vLevel = vf?.level || (state.sido === '전국' ? 'nat' : state.sgg === '전체' ? 'sido' : 'sgg');
-  const dist = { ...supplyDist(cats), out: outDist(vLevel), outUnit: vLevel === 'sido' ? '시·도' : '시군구' };
+  const dist = { ...supplyDist(cats), out: outDist(vLevel), outUnit: vLevel === 'sido' ? '시·도' : '시군구', outRankOnly: vLevel === 'sido' };
   renderCutoffs(dist);
   const satEntry = saturationFor();
   const res = judge({
@@ -507,7 +521,10 @@ function renderSignals(agg, cats) {
     survN: sup.survN,
     netRatio: sup.open > 0 ? (sup.opens3 - sup.closes3) / sup.open : null,
     yoy: dem?.yoy ?? null,
-    yoyNote: dem?.partial ? `${vf?.why || '신설 행정구역'} — 방문자 자료가 ${dem.months12}개월뿐이라 전년 비교 불가(열두 달이 쌓이면 자동 표시)` : null,
+    // 전년 비교를 못 내는 이유: 최근 열두 달이 덜 찼거나(신설·집계 단위 변경), 최근은 찼지만 그 앞 열두 달이 덜 찬 경우
+    yoyNote: !dem || dem.yoy != null ? null
+      : dem.partial ? `${vf?.why || '신설 행정구역'} — 방문자 자료가 ${dem.months12}개월뿐이라 전년 비교 불가(열두 달이 쌓이면 자동 표시)`
+        : `${vf?.why || '신설 행정구역'} — 그 앞 열두 달 자료가 다 차지 않아 전년 비교 불가(자료가 쌓이면 자동 표시)`,
     outRatio: dem?.outRatio ?? null,
     outNoJudge: vLevel === 'nat' ? '전국 값(시·도 광역 집계의 합)은 견줄 대상이 없어 판정하지 않습니다 — 시·도나 시·군·구를 고르면 같은 단위끼리 순위로 판정합니다' : null,
     outRankOnly: vLevel === 'sido' ? '시·도는 넓을수록 이 비중이 낮아지는 값이라(같은 시·도 안에서 오간 사람은 현지인) 순위만 보여 주고 판정에는 넣지 않습니다' : null,
@@ -557,11 +574,12 @@ function signalEvidence(sup, dem, vf, sat) {
   if (dem) {
     const scope = vf?.scope ? `${vf.scope} · ` : '';
     const stat = '한국관광공사 방문자 통계(통신사 자료로 추정한 공식 통계, 하루 단위 연인원)';
-    if (dem.prev12 != null) ev.demand = `계산: 최근 12개월 ${n(dem.last12)}명 ÷ 그 앞 12개월 ${n(dem.prev12)}명 − 1 · ${scope}현지인+외지인+외국인 · ${stat}`;
+    const excl = dem.yoyExcl?.length ? ` · 집계 단위가 바뀐 ${dem.yoyExcl.join('·')}은(는) 두 해 모두에서 빼고 같은 기준끼리 비교` : '';
+    if (dem.prev12 != null) ev.demand = `계산: 최근 12개월 ${n(dem.yoyLast12 ?? dem.last12)}명 ÷ 그 앞 12개월 ${n(dem.prev12)}명 − 1${excl} · ${scope}현지인+외지인+외국인 · ${stat}`;
     if (dem.outRatio != null) ev.out = `계산: 외지인+외국인 ${n(dem.out12)}명 ÷ 전체 ${n(dem.last12)}명 = ${fmtPct(dem.outRatio)} · ${scope}최근 ${dem.months12}개월 · ${stat}`;
     if (dem.frgnRatio != null) {
       ev.frgn = `계산: 외국인 ${n(dem.frgn12)}명 ÷ 전체 ${n(dem.last12)}명 = ${(dem.frgnRatio * 100).toFixed(2)}%` +
-        (dem.frgnPrev12 != null ? ` · 전년 대비는 외국인 ${n(dem.frgn12)}명 ÷ 그 앞 12개월 ${n(dem.frgnPrev12)}명 − 1` : '') + ` · ${scope}${stat}`;
+        (dem.frgnPrev12 != null ? ` · 전년 대비는 외국인 ${n(dem.yoyFrgn12 ?? dem.frgn12)}명 ÷ 그 앞 12개월 ${n(dem.frgnPrev12)}명 − 1${excl}` : '') + ` · ${scope}${stat}`;
     }
   }
   if (sat?.stay != null) {
@@ -575,8 +593,11 @@ function signalEvidence(sup, dem, vf, sat) {
 function signalFixedLine(vf) {
   const sf = saturationFor();
   const t = vf?.fixed || (selectedLevel(state) === 'dong' && sf ? scopeNote('dong', 'sgg', `${state.sido} ${state.sgg}`) : null);
-  const viaCity = sf?.viaCity ? ` 포화도·숙박 비중은 ${state.sido} ${sf.viaCity} 전체 기준입니다.` : '';
-  return t ? `<p class="nat-warn" style="margin:10px 0 0">${t.replace('이 수치는', '방문자 증감·외지인·외국인 비중·포화도·숙박 비중은')}${viaCity} <small>(폐업률·생존율·공급 추세는 선택한 지역 값)</small></p>` : '';
+  // 신설 구는 포화도만 시 전체 값을 빌려 쓰고, 숙박 비중 지수는 구 자체 값이 있으면 그것을 쓴다
+  const ownStay = !!(sf?.viaCity && sf.stayOwn);
+  const viaCity = sf?.viaCity ? (ownStay ? ` 포화도는 ${state.sido} ${sf.viaCity} 전체 기준입니다(숙박 비중 지수는 이 구 자체 값).` : ` 포화도·숙박 비중은 ${state.sido} ${sf.viaCity} 전체 기준입니다.`) : '';
+  const what = ownStay ? '방문자 증감·외지인·외국인 비중·포화도는' : '방문자 증감·외지인·외국인 비중·포화도·숙박 비중은';
+  return t ? `<p class="nat-warn" style="margin:10px 0 0">${t.replace('이 수치는', what)}${viaCity} <small>(폐업률·생존율·공급 추세는 선택한 지역 값)</small></p>` : '';
 }
 
 /** 신호등 아래 외국인 숙박 참고 줄 — 판정 점수에는 넣지 않음 */
@@ -628,6 +649,8 @@ function renderVisitors() {
   const box = document.getElementById('chart-visitors');
   const tiles = document.getElementById('visitor-tiles');
   const asof = document.getElementById('visitors-asof');
+  const basisEl = document.getElementById('visitors-basis');
+  if (basisEl) basisEl.hidden = true; // 자료가 있을 때만 setBasis가 다시 보여 준다(앞 지역의 문구가 남지 않게)
   if (!visitorsData) {
     hint.textContent = '';
     tiles.innerHTML = '';
@@ -662,13 +685,13 @@ function renderVisitors() {
     ],
     formatY: fmtPeople,
   });
-  const dem = demandMetrics(vf.node);
+  const dem = demandFor(vf);
   if (!dem) { tiles.innerHTML = ''; return; }
   const yoyTxt = dem.yoy == null ? '–' : `${dem.yoy >= 0 ? '+' : ''}${(dem.yoy * 100).toFixed(1)}%`;
   const yoyCls = dem.yoy == null ? '' : dem.yoy > TH.demandYoY.good ? 'signal-good' : dem.yoy < 0 ? 'signal-bad' : '';
   tiles.innerHTML = [
     `<div class="tile"><div class="label">👥 최근 ${dem.months12}개월 방문자</div><div class="value">${fmtPeople(dem.last12)}<span class="unit">명</span></div><div class="sub">현지인+외지인+외국인 · 연인원(하루에 한 번씩 셈)${dem.partial ? ` · 자료 ${dem.months12}개월(${(dem.since || '').replace('-', '.')}~)` : ''}</div></div>`,
-    `<div class="tile ${yoyCls}"><div class="label">📊 전년 대비</div><div class="value">${yoyTxt}</div><div class="sub">${dem.yoy == null ? '두 해 모두 열두 달 자료가 있어야 비교' : '직전 12개월과 비교'}</div></div>`,
+    `<div class="tile ${yoyCls}"><div class="label">📊 전년 대비</div><div class="value">${yoyTxt}</div><div class="sub">${dem.yoy == null ? '두 해 모두 열두 달 자료가 있어야 비교' : `직전 12개월과 비교${dem.yoyExcl?.length ? ` · ${dem.yoyExcl.join('·')} 제외(집계 단위가 바뀜)` : ''}`}</div></div>`,
     `<div class="tile"><div class="label">🧳 외지인·외국인 비중</div><div class="value">${dem.outRatio == null ? '–' : fmtPct(dem.outRatio)}</div><div class="sub">${vf.level === 'sgg' ? '이 시군구 밖에서 온 방문' : vf.level === 'sido' ? '이 시·도 밖에서 온 방문' : '사는 시·도 밖으로 간 방문'} — 숙박 수요의 원천</div></div>`,
   ].join('');
 }
@@ -688,7 +711,7 @@ function setBasis(vf) {
     t = '집계 기준: 한국관광공사 <b>광역지자체(시·도) 집계</b> — 시군구 값을 더한 것이 아닙니다. 같은 시·도 안에서 오간 사람은 현지인, 다른 시·도에서 온 사람만 외지인이어서 시군구 값의 합보다 작습니다.';
   } else {
     t = `집계 기준: <b>${Object.keys(visitorsData.sido || {}).length}개 시·도 광역 집계의 합</b> — 한 사람이 하루에 두 시·도를 가면 두 번 셉니다.` +
-      (brks.length ? ` ${brks.map(([sd, ym]) => `${sd}는 ${ymKo(ym)} 통합으로 집계 단위가 바뀌어`).join(', ')} 그 전후의 전국 합계는 엄밀히 같은 기준이 아닙니다(해당 시·도 몫만).` : '');
+      (brks.length ? ` ${brks.map(([sd, ym]) => `${sd}는 ${ymKo(ym)} 통합으로 집계 단위가 바뀌어`).join(', ')} 그 전후의 전국 합계는 엄밀히 같은 기준이 아닙니다(해당 시·도 몫만) — 그래서 전년 대비는 그 시·도를 두 해 모두에서 빼고 계산합니다.` : '');
   }
   el.innerHTML = t;
   el.hidden = false;

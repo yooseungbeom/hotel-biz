@@ -757,3 +757,15 @@ test('lawWatchNote: 자동 대조 결과를 한 줄로 — 변동 없음·개정
   assert.match(unk.text, /대조하지 못/);
   assert.equal(lawWatchNote(null, now).level, 'none');
 });
+
+test('judgePermits: 조례에 거리 규정이 없는 지역(경주 근린상업)도 조례가 개정됐으면 그 사실을 알린다', async () => {
+  const { judgePermits: jp } = await import('../web/js/permit.mjs');
+  const input = { zones: ['근린상업지역'], landuses: [], schoolDistM: 1000, bldg: comBldg, region: { sido: '경상북도', sgg: '경주시' }, resDist: null };
+  const plain = by(jp(input), 'motel');
+  assert.equal(plain.verdict, 'cond');
+  assert.ok(!plain.reasons.join(' ').includes('개정 전 기준'));
+  const watch = { ordinances: { '경주시 도시계획 조례': { status: 'changed', cur: { ver: '제2000호', date: '2027.1.1' }, upcoming: [] } } };
+  const w = by(jp({ ...input, lawWatch: watch }), 'motel');
+  assert.equal(w.verdict, 'cond');
+  assert.ok(w.reasons.join(' ').includes('개정 전 기준') && w.reasons.join(' ').includes('제2000호'));
+});

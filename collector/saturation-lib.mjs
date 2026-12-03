@@ -28,7 +28,8 @@ export const SAT_MIN = { rooms: 30, places: 5, months: 12 }; // 업소 5곳·객
 export const CAP_P = 0.95;
 export const CAP_MIN_N = 20;
 export const AREA_PER_ROOM_P = 0.05;
-export const LEGAL_MIN_ROOMS = [[/관광호텔업|수상관광호텔업|가족호텔업/, 30], [/소형호텔업|의료관광호텔업/, 20]]; // 관광진흥법 시행령 별표1 제2호
+// 순서 주의: '의료관광호텔업'에는 '관광호텔업' 글자가 들어 있어 20실 규칙을 먼저 본다
+export const LEGAL_MIN_ROOMS = [[/소형호텔업|의료관광호텔업/, 20], [/관광호텔업|수상관광호텔업|가족호텔업/, 30]]; // 관광진흥법 시행령 별표1 제2호
 export const LEGAL_MAX_ROOMS = { svc: { pension: 30 }, uptae: [[/소형호텔업/, 29]] }; // 관광진흥법 시행규칙 별표2 제8호나목 / 시행령 별표1 제2호바목(30실 미만)
 
 const quantile = (xs, p) => xs[Math.floor((xs.length - 1) * p)];

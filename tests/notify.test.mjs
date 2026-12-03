@@ -46,3 +46,32 @@ test('pendingAlerts: 같은 내용은 한 번만 알리고, 내용이 바뀌거�
   assert.deepEqual(cleared.state, {}); // 해소되면 기록을 지워, 다시 생길 때 또 알린다
   assert.equal(pendingAlerts(a1, cleared.state).toSend.length, 1);
 });
+
+test('buildAlerts: 자료 지연 알림은 매일 받는 날짜가 바뀌어도 같은 내용으로 본다(매일 새 이슈가 생기지 않게)', () => {
+  const item = (updated) => ({ id: 'stay', name: '숙박 비중 지수', auto: 'daily', asOf: '2026년 10월', updated, maxAgeDays: 4, staleAfter: '2027-02-01' });
+  const d1 = buildAlerts(lw({}), [item('2027-02-03')], new Date('2027-02-03T03:30:00+09:00'));
+  const d2 = buildAlerts(lw({}), [item('2027-02-04')], new Date('2027-02-04T03:30:00+09:00'));
+  assert.ok(d1.some((x) => x.kind === 'sources-late'));
+  assert.equal(d1.find((x) => x.kind === 'sources-late').hash, d2.find((x) => x.kind === 'sources-late').hash);
+  // 기준 시점이 바뀌면(새 자료가 들어왔다가 다시 늦어짐) 다른 내용
+  const d3 = buildAlerts(lw({}), [{ ...item('2027-08-04'), asOf: '2027년 3월', staleAfter: '2027-07-01' }], new Date('2027-08-04T03:30:00+09:00'));
+  assert.notEqual(d3.find((x) => x.kind === 'sources-late').hash, d1.find((x) => x.kind === 'sources-late').hash);
+});
+
+test('buildAlerts: 법령 대조가 며칠째 멈췄거나(결과가 낡음) 여러 건이 이틀 넘게 실패하면 알린다 — 하루 실패는 알리지 않는다', () => {
+  const base = { generated: '2026-12-03T18:58:00.000Z', verifiedAt: '2026-12-03', lastOk: '2026-12-03T18:58:00.000Z', summary: { total: 45, changed: [], upcoming: [], upcomingChanged: [], unknown: 0, ok: true } };
+  // 결과 파일이 닷새 넘게 묵음(12-04 03:58 생성 → 12-10 03:30) — 단계가 통째로 죽어 옛 파일이 실림
+  const stale = buildAlerts(base, [], new Date('2026-12-10T03:30:00+09:00'));
+  assert.deepEqual(stale.map((x) => x.kind), ['law-stale']);
+  assert.match(stale[0].body, /5일/);
+  // 오늘 21건 실패, 마지막 전체 성공이 어제 → 아직 알리지 않음
+  const oneDay = { ...base, generated: '2026-12-04T18:58:00.000Z', summary: { ...base.summary, unknown: 21, ok: false } };
+  assert.deepEqual(buildAlerts(oneDay, [], new Date('2026-12-05T03:30:00+09:00')), []);
+  // 같은 실패가 사흘째 → 알림
+  const threeDays = { ...oneDay, generated: '2026-12-06T18:58:00.000Z' };
+  const a = buildAlerts(threeDays, [], new Date('2026-12-07T03:30:00+09:00'));
+  assert.deepEqual(a.map((x) => x.kind), ['law-unknown']);
+  assert.match(a[0].body, /21건/);
+  // 한두 건 실패는 사흘이 지나도 알리지 않는다(화면에는 표시됨)
+  assert.deepEqual(buildAlerts({ ...threeDays, summary: { ...base.summary, unknown: 2, ok: false } }, [], new Date('2026-12-07T03:30:00+09:00')), []);
+});

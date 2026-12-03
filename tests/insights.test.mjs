@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { roomsDistribution, seasonIndex, seasonalOccupancy, demandMetrics, maskBefore, hasVisitorData } from '../web/js/insights.mjs';
+import { roomsDistribution, seasonIndex, seasonalOccupancy, demandMetrics, maskBefore, hasVisitorData, subtractNodes } from '../web/js/insights.mjs';
 
 // ── 객실 수 분포 ─────────────────────────────────────────────
 test('roomsDistribution: 선택 업종 합산, 구간별 개수·비율, 최빈 구간', () => {
@@ -128,4 +128,14 @@ test('demandMetrics: 검산용 원자료 합계(외지인+외국인·외국인·
   const part = demandMetrics({ local: months.map((_, i) => (i < 6 ? 0 : 500)), out: months.map((_, i) => (i < 6 ? 0 : 1000)), frgn: months.map(() => 0) }, 24, months);
   assert.equal(part.prev12, null);
   assert.equal(part.frgnPrev12, null);
+});
+
+test('subtractNodes: 한 노드에서 다른 노드들을 달별로 뺀다(집계 단위가 바뀐 시·도를 전국에서 빼고 같은 기준끼리 비교하려고) — 원본은 그대로', () => {
+  const nat = { local: [100, 110], out: [50, 60], frgn: [5, 6] };
+  const a = { local: [10, 11], out: [5, 6], frgn: [1, 1] };
+  const b = { local: [1, 1], out: [1, 1], frgn: [0, 0] };
+  assert.deepEqual(subtractNodes(nat, [a, b]), { local: [89, 98], out: [44, 53], frgn: [4, 5] });
+  assert.deepEqual(nat.local, [100, 110]);
+  assert.equal(subtractNodes(nat, []), nat);
+  assert.equal(subtractNodes(null, [a]), null);
 });

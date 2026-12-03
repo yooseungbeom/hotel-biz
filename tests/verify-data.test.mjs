@@ -81,3 +81,11 @@ test('checkSaturation: 방문자 12개월 미만(demMonths)인데 백분위가 �
   assert.equal(checkSaturation({ bySgg: { a: { rooms: 100, cov: 0.9, nUnk: 3, pctLo: 0.4, pctHi: 0.5, rng: { roomsLo: 130, roomsHi: 120, nUnk: 3 } } } }).ok, false);
   assert.equal(checkSaturation({ bySgg: { a: { rooms: 100, cov: 0.9, nUnk: 3, pctLo: 0.4, pctHi: 0.5, rng: { roomsLo: 99, roomsHi: 120, nUnk: 3 } } } }).ok, false); // 하한이 신고 객실보다 작을 수 없음
 });
+
+test('checkSaturation: 비교 지역이 150곳 미만으로 무너지면 실패(방문자 자료의 한 달이 비었을 때 생기는 일)', async () => {
+  const { checkSaturation } = await import('../collector/verify-lib.mjs');
+  const bySgg = { a: { rooms: 100, cov: 1, pctLo: 0.4, pctHi: 0.4 } };
+  assert.equal(checkSaturation({ poolSize: 248, bySgg }).ok, true);
+  assert.equal(checkSaturation({ poolSize: 0, bySgg }).ok, false);
+  assert.equal(checkSaturation({ bySgg }).ok, true); // poolSize가 없는 옛 형식은 건너뜀
+});

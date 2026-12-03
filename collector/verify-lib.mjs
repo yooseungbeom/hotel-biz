@@ -119,5 +119,7 @@ export function checkSaturation(sat) {
     if (v.hold != null && !['small', 'unbounded'].includes(v.hold)) bad.push(`${k}:hold`);
   }
   const n = Object.keys(sat?.bySgg || {}).length;
+  // 비교 지역이 무너졌는지 — 방문자 자료의 한 달이 비면 전 시군구가 '12개월 미만'으로 빠져 0곳이 된다(평소 240곳 안팎)
+  if (sat?.poolSize != null && sat.poolSize < 150) bad.push(`비교 지역 ${sat.poolSize}곳(150곳 미만)`);
   return { name: '포화도: 추정값 없음·신고율·범위 일관성', ok: n > 0 && !bad.length, detail: bad.length ? bad.slice(0, 5).join(',') : `시군구 ${n}곳` };
 }
