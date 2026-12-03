@@ -635,9 +635,11 @@ function renderInbound(d) {
   ]
     .map((t) => `<div class="tile ${t.cls || ''}"><div class="label">${t.label}</div><div class="value">${t.value}</div><div class="sub">${t.sub || ''}</div></div>`)
     .join('');
+  // 아직 공표되지 않은 달(값 없음)은 그리지 않는다 — 0으로 그리면 마지막 달이 급락한 것처럼 보인다
+  const pts = d.months.map((m, i) => [m, d.total[i]]).filter(([, v]) => v != null);
   lineChart(document.getElementById('chart-inbound'), {
-    labels: d.months,
-    series: [{ name: '방한 외래관광객', color: 'var(--accent)', values: d.total.map((v) => v ?? 0) }],
+    labels: pts.map(([m]) => m),
+    series: [{ name: '방한 외래관광객', color: 'var(--accent)', values: pts.map(([, v]) => v) }],
     formatY: fmtPeople,
   });
   document.getElementById('inbound-asof').textContent =
