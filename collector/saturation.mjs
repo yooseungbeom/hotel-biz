@@ -24,11 +24,13 @@ const lst = JSON.parse(readFileSync(LISTINGS, 'utf8'));
 const idx = Object.fromEntries(lst.fields.map((f, i) => [f, i]));
 const records = lst.rows.map((r) => ({
   status: r[idx.status], rooms: r[idx.rooms], sido: r[idx.sido], sgg: r[idx.sgg],
-  svc: r[idx.svc], area: idx.area != null ? r[idx.area] : null, // area는 2026-12-03부터 수집
+  svc: r[idx.svc], cat: r[idx.cat], area: idx.area != null ? r[idx.area] : null, // area는 2026-12-03부터 수집
+  uptae: idx.uptae != null ? r[idx.uptae] : null, // 세부업종(관광호텔업 등) — 객실 수 법정 하한·상한 적용
 }));
 const visitors = JSON.parse(readFileSync(VISITORS, 'utf8'));
 
-// ── 숙박 비중 (areaTarSjrnDsList, tarSjrnDsIxCd=2102) ──────
+// ── 숙박 비중 지수 (areaTarSjrnDsList, tarSjrnDsIxCd=2102) ──────
+// 퍼센트가 아니라 지역 간 상대 지수(월마다 재표준화) — 수요에 곱하지 않고 값과 전국 순위만 화면에 함께 보여 준다.
 const BASE = 'https://apis.data.go.kr/B551011/AreaTarDemDsService/areaTarSjrnDsList';
 const KEY = loadServiceKey();
 
@@ -87,6 +89,6 @@ const sat = buildSaturation(records, visitors, stay);
 const generated = new Date().toISOString();
 writeFileSync(
   join(OUT, 'saturation.json'),
-  JSON.stringify({ generated, stayYm: stay?.baseYm ?? null, poolSize: sat.poolSize, areaRooms: sat.areaRooms, roomCaps: sat.roomCaps, bySgg: sat.bySgg }),
+  JSON.stringify({ generated, visitorsTo: visitors.months?.at(-1) ?? null, stayYm: stay?.baseYm ?? null, poolSize: sat.poolSize, bounds: sat.bounds, bySgg: sat.bySgg }),
 );
 console.log(`완료: 시군구 ${Object.keys(sat.bySgg).length}곳 (백분위 모집단 ${sat.poolSize}) → web/data/saturation.json`);

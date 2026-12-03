@@ -1,5 +1,5 @@
 // 서비스워커: 앱 셸 캐시 + 데이터는 네트워크 우선(오프라인 폴백)
-const VERSION = 'v44';
+const VERSION = 'v45';
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
 const SHELL = [
@@ -27,6 +27,7 @@ const SHELL = [
   'js/listing-lib.mjs',
   'js/proxy.mjs',
   'js/ivs.mjs',
+  'js/sources.mjs',
   'manifest.webmanifest',
 ];
 

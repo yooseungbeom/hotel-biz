@@ -1,5 +1,8 @@
 // 수익 계산 순수 모델 — 웹과 테스트가 공유
 export const DAYS_PER_MONTH = 30.4;
+// 간이과세 기준(2026-12-03 원문 3회 대조): 직전 연도 공급대가 1억400만원 미만(부가가치세법 제61조·시행령 제109조①),
+// 납부세액 = 공급대가 × 업종별 부가가치율(숙박업 25%, 시행령 제111조②) × 10%(법 제30조·제63조②), 공급대가 4,800만원 미만은 납부 면제(법 제69조①)
+export const SIMPLE_VAT = { limit: 104_000_000, exempt: 48_000_000, valueAdded: 0.25, rate: 0.1 };
 
 /**
  * @param {object} p
@@ -23,7 +26,17 @@ export function profit(p) {
   const dayUseRevenue = dayUses * (p.dayUsePrice || 0);
   const effFee = p.fee * (1 - directShare); // 직예약 비중만큼 수수료 제외
   // 일반과세자 숙박 요금은 부가세 10% 포함가 → 매출의 1/11은 납부할 부가세. OTA 수수료는 결제 총액 기준
-  const vatShare = p.vatIncluded ? 1 / 11 : 0;
+  // 간이과세자(vatSimple): 연 공급대가 4,800만원 미만은 납부 면제, 1억400만원 미만은 공급대가 × 부가가치율 25% × 10%,
+  // 그 이상이면 간이과세 대상이 아니므로 일반과세와 같이 계산한다. 매입세액 공제는 반영하지 않는다(실제 납부액은 더 적을 수 있음).
+  const annualSales = (grossRevenue + dayUseRevenue) * 12;
+  let vatKind = 'none';
+  let vatShare = 0;
+  if (p.vatIncluded) { vatKind = 'general'; vatShare = 1 / 11; }
+  else if (p.vatSimple) {
+    if (annualSales < SIMPLE_VAT.exempt) vatKind = 'simple-exempt';
+    else if (annualSales < SIMPLE_VAT.limit) { vatKind = 'simple'; vatShare = SIMPLE_VAT.valueAdded * SIMPLE_VAT.rate; }
+    else { vatKind = 'simple-over'; vatShare = 1 / 11; }
+  }
   const vat = (grossRevenue + dayUseRevenue) * vatShare;
   const feeCost = (grossRevenue + dayUseRevenue) * effFee;
   const variableCost = (soldNights + dayUses) * p.varCost; // 대실도 청소·소모품 발생
@@ -51,7 +64,7 @@ export function profit(p) {
   // 회수 기간(개월): 비회수 투자(시설·권리금) ÷ 세후 순익
   const paybackMonths = netAfterTax > 0 ? p.capex / netAfterTax : null;
   return {
-    grossRevenue, dayUseRevenue, vat, feeCost, variableCost, fixedCost, interest, netMonthly, tax, netAfterTax,
+    grossRevenue, dayUseRevenue, vat, vatKind, annualSales, feeCost, variableCost, fixedCost, interest, netMonthly, tax, netAfterTax,
     annualReturn, bepOcc, bepAdr, paybackMonths, totalInvest, equity,
   };
 }

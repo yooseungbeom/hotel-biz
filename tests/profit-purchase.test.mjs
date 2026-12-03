@@ -81,3 +81,26 @@ test('seasonalRevenue: 적자 달 수와 가장 나쁜 달', () => {
   assert.ok(s.lossMonths >= 3);
   assert.equal(s.worst.net, Math.min(...s.months.map((m) => m.net)));
 });
+
+// ── 2026-12-03 원문 3회 대조: 간이과세자 부가세 (부가가치세법 제30·61·63·69조, 시행령 제109·111조) ──
+test('간이과세자: 연 매출 4,800만원 미만은 납부 면제, 1억400만원 미만은 매출의 2.5%(숙박업 부가가치율 25% × 10%)', async () => {
+  const { SIMPLE_VAT } = await import('../web/js/profit-model.mjs');
+  assert.deepEqual(SIMPLE_VAT, { limit: 104_000_000, exempt: 48_000_000, valueAdded: 0.25, rate: 0.1 });
+  const p = { rooms: 2, adr: 50_000, occ: 0.5, fee: 0, rent: 0, labor: 0, fixed: 0, varCost: 0, deposit: 0, capex: 0, vatSimple: true };
+  const small = profit(p); // 월 152만원 → 연 1,824만원
+  assert.equal(small.vatKind, 'simple-exempt');
+  assert.equal(small.vat, 0);
+  const mid = profit({ ...p, rooms: 6 }); // 월 456만원 → 연 5,472만원
+  assert.equal(mid.vatKind, 'simple');
+  assert.ok(Math.abs(mid.vat - mid.grossRevenue * 0.025) < 1e-6);
+  const over = profit({ ...p, rooms: 20 }); // 연 1억8,240만원 → 간이과세 대상 아님
+  assert.equal(over.vatKind, 'simple-over');
+  assert.ok(Math.abs(over.vat - over.grossRevenue / 11) < 1e-6);
+});
+
+test('부가세 구분: 일반과세는 1/11, 아무 설정도 없으면 0(예전 공유 링크 호환)', () => {
+  const p = { rooms: 10, adr: 70_000, occ: 0.6, fee: 0.15, rent: 0, labor: 0, fixed: 0, varCost: 0, deposit: 0, capex: 0 };
+  assert.equal(profit({ ...p, vatIncluded: true }).vatKind, 'general');
+  assert.equal(profit(p).vatKind, 'none');
+  assert.equal(profit(p).vat, 0);
+});

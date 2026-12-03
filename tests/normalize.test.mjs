@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, mapStatus, parseRegion, toWgs84, normalize, dedupeKey, markDuplicates } from '../collector/normalize.mjs';
+import { classify, mapStatus, parseRegion, toWgs84, normalize, dedupeKey, markDuplicates, assignParentDistricts } from '../collector/normalize.mjs';
 
 test('분류: 관광숙박업 세부업종', () => {
   assert.equal(classify('tourist', { TOUR_LDGBIZ_DTL_NM: '호스텔업' }), 'hostel');
@@ -142,4 +142,51 @@ test('normalize: 시설면적(FCAR)을 area로 보존 — 도시민박 객실 �
   });
   assert.equal(rec.area, 52.4);
   assert.equal(rec.rooms, null);
+});
+
+// ── 2026-12-03 데이터 감사에서 확인한 정규화 오류 ──
+test('지역 파싱: 도로명 주소만 있으면 괄호 안 법정동을 동으로 쓴다(도로명을 동으로 잡지 않음)', () => {
+  assert.deepEqual(parseRegion('충청남도 계룡시 계룡대로 307 (금암동)', { road: true }), { sido: '충남', sgg: '계룡시', dong: '금암동' });
+  assert.deepEqual(parseRegion('서울특별시 구로구 디지털로 300 (구로동, (주)호텔롯데 롯데시티호텔 구로)', { road: true }), { sido: '서울', sgg: '구로구', dong: '구로동' });
+  assert.deepEqual(parseRegion('서울특별시 영등포구 선유로 100 (양평동1가)', { road: true }), { sido: '서울', sgg: '영등포구', dong: '양평동1가' });
+  assert.deepEqual(parseRegion('강원특별자치도 동해시 논골1길 42-1(묵호진동)', { road: true }), { sido: '강원', sgg: '동해시', dong: '묵호진동' });
+  // 읍·면 지역 도로명 주소는 읍·면이 그대로 잡힌다
+  assert.deepEqual(parseRegion('충청남도 보령시 웅천읍 열린바다로 100', { road: true }), { sido: '충남', sgg: '보령시', dong: '웅천읍' });
+  // 괄호가 없으면 동을 지어내지 않는다
+  assert.deepEqual(parseRegion('강원특별자치도 강릉시 창해로 307', { road: true }), { sido: '강원', sgg: '강릉시', dong: null });
+  // 지번 주소의 '○○로' 법정동(대구 중구 시장북로 등)은 그대로
+  assert.deepEqual(parseRegion('대구광역시 중구 시장북로 13'), { sido: '대구', sgg: '중구', dong: '시장북로' });
+});
+
+test('normalize: 지번 주소가 비어 도로명 주소로 지역을 잡을 때 괄호 법정동 사용', () => {
+  const r = normalize('lodging', { BZSTAT_SE_NM: '여관업', SALS_STTS_CD: '01', LOTNO_ADDR: '', ROAD_NM_ADDR: '충청남도 논산시 계백로 680-6 (등화동)' });
+  assert.equal(r.sgg, '논산시');
+  assert.equal(r.dong, '등화동');
+});
+
+test('지역 파싱: 시와 구가 붙어 적힌 주소(전주시완산구)는 띄어 쓴 이름과 같은 시군구로', () => {
+  assert.equal(parseRegion('전북특별자치도 전주시완산구 중앙동 1').sgg, '전주시 완산구');
+  assert.equal(parseRegion('전북특별자치도 전주시완산구 중앙동 1').dong, '중앙동');
+  assert.equal(parseRegion('경기도 시흥시 정왕동 1').sgg, '시흥시'); // 붙여 쓴 구가 아니면 그대로
+});
+
+test('지역 파싱: 시 승격 전 옛 이름(여주군)은 현재 이름(여주시)으로', () => {
+  assert.equal(parseRegion('경기도 여주군 여주읍 상리 1').sgg, '여주시');
+});
+
+test('assignParentDistricts: 구가 생긴 시의 구 없는 주소 — 같은 동의 다른 업소로 구를 찾고, 못 찾으면 시군구를 비운다', () => {
+  const recs = [
+    { sido: '경기', sgg: '화성시 만세구', dong: '서신면' },
+    { sido: '경기', sgg: '화성시 만세구', dong: '서신면' },
+    { sido: '경기', sgg: '화성시 동탄구', dong: '반송동' },
+    { sido: '경기', sgg: '화성시', dong: '서신면', name: '옥란재' }, // → 만세구
+    { sido: '경기', sgg: '화성시', dong: '동탄면', name: '옛 주소' }, // 지금은 없는 면 → 시도 집계에만
+    { sido: '경기', sgg: '오산시', dong: '오산동' }, // 구가 없는 시는 그대로
+  ];
+  const n = assignParentDistricts(recs);
+  assert.equal(recs[3].sgg, '화성시 만세구');
+  assert.equal(recs[4].sgg, null);
+  assert.equal(recs[4].dong, null);
+  assert.equal(recs[5].sgg, '오산시');
+  assert.deepEqual(n, { resolved: 1, unresolved: 1 });
 });

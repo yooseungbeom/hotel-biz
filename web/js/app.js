@@ -1,6 +1,7 @@
 import { initAnalysis, regionDefaults } from './analysis.mjs';
 import { initCalc, applyRegionContext, refreshCalcExtras, applySharedCalc } from './calc.mjs';
 import { hideTip } from './charts.mjs';
+import { initSources } from './sources.mjs';
 
 // ── 테마 ───────────────────────────────────────────────────
 const THEME_KEY = 'hotelbiz.theme';
@@ -51,6 +52,7 @@ document.getElementById('btn-to-calc').addEventListener('click', () => {
 // ── 초기화 ─────────────────────────────────────────────────
 initCalc();
 initAnalysis();
+initSources();
 
 // 도움말 (첫 방문 시 자동 1회 + 헤더 버튼)
 document.getElementById('btn-help').addEventListener('click', () => {

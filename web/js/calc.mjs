@@ -70,6 +70,7 @@ function readParams() {
     purchasePrice: v('buy'),
     acqRate: Math.max(0, Number($('c-acq').value) || 0) / 100,
     vatIncluded: $('c-vat').checked,
+    vatSimple: !$('c-vat').checked, // 해제 = 간이과세자 기준(면제·2.5%·기준 초과 시 일반과세)
   };
 }
 
@@ -107,7 +108,7 @@ function render() {
     money('숙박 매출', r.grossRevenue) +
     (r.dayUseRevenue > 0 ? money('대실 매출', r.dayUseRevenue) : '') +
     money(`월 매출 합계${p.vatIncluded ? ' (부가세 포함)' : ''}`, r.grossRevenue + r.dayUseRevenue) +
-    (r.vat > 0 ? money('부가세 (매출의 1/11)', -r.vat, 'neg') : '') +
+    (r.vat > 0 ? money(r.vatKind === 'simple' ? '부가세 (간이과세 — 매출의 2.5%)' : '부가세 (매출의 1/11)', -r.vat, 'neg') : '') +
     money('OTA 수수료', -r.feeCost, 'neg') +
     money('변동비 (청소 등)', -r.variableCost, 'neg') +
     money('고정비', -r.fixedCost, 'neg') +
@@ -121,7 +122,7 @@ function render() {
     kpi('가동률 여유 폭', gapOcc == null ? '–' : `${gapOcc >= 0 ? '+' : ''}${gapOcc.toFixed(0)}%p`, gapOcc == null ? '' : sign(gapOcc)) +
     `</div>` +
     `<p class="basis-note">ℹ️ <b>근거</b>: 위 결과는 <b>입력한 값</b>(객실·요금·가동률·비용)으로 계산한 시나리오입니다. 월 판매 객실 = 객실 × 30.4일 × 가동률.` +
-    (p.vatIncluded ? ' 부가세는 판매가의 1/11(부가가치세법, 일반과세자 10%).' : ' 부가세 미반영(간이과세자 가정).') +
+    vatNote(r) +
     ' OTA 수수료는 결제 총액 기준(국세청 매출 신고 기준과 동일).' +
     (r.tax > 0 ? ' 세금은 입력 세율을 순이익에 단순 적용한 <b>추정</b>(실제 종합소득세는 누진).' : '') +
     ' 감가상각·수선비·보험료는 고정비에 넣지 않으면 반영되지 않습니다.</p>';
@@ -130,6 +131,16 @@ function render() {
   renderSeasonal(p);
   renderPayback(r, p);
   renderSensitivity(p);
+}
+
+/** 부가세 계산 근거 문구 — 2026-12-03 원문 대조(부가가치세법 제30·61·63·69조, 시행령 제109·111조) */
+function vatNote(r) {
+  const yr = fmtEokManwon(r.annualSales);
+  if (r.vatKind === 'general') return ' 부가세는 판매가의 1/11(일반과세자 10% — 부가가치세법 제30조). 월세·수수료 등에 낸 매입세액 공제는 반영하지 않아 실제 납부액은 더 적을 수 있습니다.';
+  if (r.vatKind === 'simple-exempt') return ` 간이과세자 기준: 이 조건의 연 매출 ${yr}은 4,800만원 미만이라 부가세 납부가 면제됩니다(부가가치세법 제69조).`;
+  if (r.vatKind === 'simple') return ` 간이과세자 기준: 연 매출 ${yr}(4,800만원 이상 1억400만원 미만) → 매출 × 숙박업 부가가치율 25% × 10% = 2.5%(부가가치세법 제63조·시행령 제111조).`;
+  if (r.vatKind === 'simple-over') return ` ⚠️ 이 조건의 연 매출 ${yr}은 간이과세 기준(1억400만원)을 넘어 일반과세자로 계산했습니다 — 판매가의 1/11(부가가치세법 제61조·시행령 제109조).`;
+  return ' 부가세 미반영.';
 }
 
 /** 매입(자가) 기준 수익률·회수기간 — 상세 설정에 매입가를 넣었을 때만 */

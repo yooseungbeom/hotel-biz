@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { API_BASE, OP_INFO, MAX_ROWS_PER_PAGE, SERVICES, loadServiceKey } from './config.mjs';
-import { normalize, markDuplicates } from './normalize.mjs';
+import { normalize, markDuplicates, assignParentDistricts } from './normalize.mjs';
 import { aggregate, writeAggregates } from './aggregate.mjs';
 import { writeMapFiles } from './mapfiles.mjs';
 
@@ -96,13 +96,17 @@ for (const svc of SERVICES) {
   }
 }
 
+// 구가 설치된 시의 '구 없는 옛 주소'(예: 화성시 서신면 …)를 같은 동의 다른 업소로 구를 찾아 정리
+const parentFix = assignParentDistricts(all);
+if (parentFix.resolved || parentFix.unresolved) console.log(`구 없는 주소 정리: 구 확인 ${parentFix.resolved}건, 시도 집계만 ${parentFix.unresolved}건`);
+
 // 중복 식별(같은 주소+상호): 영업 중 > 관광숙박업 > 최근 인허가 순으로 하나만 남김
 const dupCount = markDuplicates(all);
 
 const aggs = aggregate(all);
 
 // listings: 전체 필드 보존본 (재집계 등 로컬 도구용 — 배포 대상 아님)
-const FIELDS = ['name', 'cat', 'svc', 'status', 'open', 'close', 'lng', 'lat', 'rooms', 'sido', 'sgg', 'dong', 'addr', 'area'];
+const FIELDS = ['name', 'cat', 'svc', 'status', 'open', 'close', 'lng', 'lat', 'rooms', 'sido', 'sgg', 'dong', 'addr', 'area', 'uptae']; // uptae: 세부업종(관광호텔업 등 — 객실 수 법정 기준 적용용)
 const kept = all.filter((r) => !r.dup);
 const rows = kept.map((r) => FIELDS.map((f) => r[f] ?? null));
 

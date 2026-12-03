@@ -97,20 +97,32 @@ export async function geocode(addr, key, jsonpImpl) {
   let st = r.refined?.structure || {};
   let text = r.refined?.text || addr;
   let road = null;
-  if (String(st.level4LC || '').length !== 10) {
+  // 지번(PARCEL) 응답의 level4LC는 19자리 PNU(법정동 10 + 필지구분 1 + 본번 4 + 부번 4) — 2026-12-03 실측.
+  // 도로명(ROAD) 응답은 비어 있어, 그때만 좌표로 지번을 역조회한다(역조회 응답은 10자리 법정동코드).
+  let lcRaw = String(st.level4LC || '');
+  if (lcRaw.length !== 10 && lcRaw.length !== 19) {
     const rp = await reverseParcel(r.result?.point?.x, r.result?.point?.y, key, jsonpImpl);
     if (!rp) return null;
     road = text;
     st = rp.structure;
     text = rp.text || text;
+    lcRaw = String(st.level4LC || '');
   }
-  const lc = String(st.level4LC || '');
-  if (lc.length !== 10) return null;
-  const level5 = String(st.level5 || '').trim();
-  const san = /^산\s*/.test(level5);
-  const m = level5.replace(/^산\s*/, '').match(/^(\d+)(?:-(\d+))?/);
-  const bun = String(m?.[1] || 0).padStart(4, '0');
-  const ji = String(m?.[2] || 0).padStart(4, '0');
+  let lc; let san; let bun; let ji;
+  if (/^[0-9]{19}$/.test(lcRaw)) {
+    lc = lcRaw.slice(0, 10);
+    san = lcRaw[10] === '2';
+    bun = lcRaw.slice(11, 15);
+    ji = lcRaw.slice(15, 19);
+  } else {
+    lc = lcRaw;
+    if (lc.length !== 10) return null;
+    const level5 = String(st.level5 || '').trim();
+    san = /^산\s*/.test(level5);
+    const m = level5.replace(/^산\s*/, '').match(/^(\d+)(?:-(\d+))?/);
+    bun = String(m?.[1] || 0).padStart(4, '0');
+    ji = String(m?.[2] || 0).padStart(4, '0');
+  }
   return {
     lat: Number(r.result?.point?.y),
     lng: Number(r.result?.point?.x),
@@ -123,6 +135,7 @@ export async function geocode(addr, key, jsonpImpl) {
     renamedFrom,
     sido: st.level1 || '',
     sgg: st.level2 || '',
+    dong: st.level4L || '', // 법정동·리 이름 — 같은 동의 농어촌민박 영업 사례 조회용
   };
 }
 
@@ -235,6 +248,9 @@ export async function fetchPermits(geo, fetchImpl = fetch, years = 3) {
   if (!res.ok) throw new Error(`permits ${res.status}`);
   return JSON.parse(await res.text());
 }
+
+// 2026-12-03 원문 3회 대조: 건축법 제11조제7항제1호 — 허가를 받은 날부터 2년(공장 3년) 안에 착수하지 않으면 허가 취소, 정당한 사유가 있으면 1년 범위 연장
+export const PERMIT_EXPIRY_NOTE = '허가를 받고 2년 안에 착공하지 않으면 허가가 취소되므로(정당한 사유가 있으면 1년 범위에서 연장 — 건축법 제11조제7항) 모두 지어진다는 보장은 없음';
 
 const blankDay = (d) => !String(d || '').trim();
 /**
@@ -505,6 +521,16 @@ export function fairPriceRange(trades, area) {
 export function onbidNear(items, sidoFull, sgg) {
   return (items || []).filter((o) =>
     o.sido === sidoFull && o.sgg && (o.sgg === sgg || String(sgg).startsWith(`${o.sgg} `)));
+}
+
+/**
+ * 같은 시군구·법정동에 영업 중인 농어촌민박 수 — 어촌 등 '동 지역 농어촌' 판단의 실데이터 근거.
+ * index: rural-dongs.json {generated, bySgg: {'시도|시군구': {동: 수}}} (동 지역만 수록). 색인·동 이름이 없으면 undefined.
+ */
+export function ruralNearFor(index, sidoShort, sgg, dongName) {
+  if (!index?.bySgg || !sidoShort || !sgg || !dongName) return undefined;
+  const n = index.bySgg[`${sidoShort}|${sgg}`]?.[dongName] || 0;
+  return { dong: n, dongName, asOf: String(index.generated || '').slice(0, 10) };
 }
 
 export const isEupMyeon = (addr) => /[가-힣]+(읍|면)\s/.test(String(addr || ''));

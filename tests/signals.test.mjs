@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { judge, rankOf, quantile } from '../web/js/signals.mjs';
+import { judge, rankOf, quantile, pillLabel } from '../web/js/signals.mjs';
 
 const levelOf = (res, id) => res.signals.find((s) => s.id === id)?.level;
 const sig = (res, id) => res.signals.find((s) => s.id === id);
@@ -133,6 +133,81 @@ test('judge: 포화도 띠는 전국 백분위(pct) 그대로', () => {
   const b = sig(judge({ sat: { vpr: 100, pct: 0.8, cov: 0.9 } }), 'sat').band;
   assert.equal(b.pos, 0.8);
   assert.equal(b.segs[2].lv, 'good');
-  // 판정 보류(신고율 미달)면 띠 없음
-  assert.equal(sig(judge({ sat: { vpr: 100, pct: 0.8, cov: 0.5 } }), 'sat').band, undefined);
+  // 판정 보류(미기재 업소의 상한을 정할 수 없음)면 띠 없음
+  assert.equal(sig(judge({ sat: { vpr: 100, cov: 0.5, nUnk: 5, hold: 'unbounded' } }), 'sat').band, undefined);
+});
+
+test('judge: 외지인 비중을 시·도 분포로 볼 때는 단위를 시·도로 쓰고 곳 수가 적으면 등수로 말한다', () => {
+  const sidoDist = [0.18, 0.2, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.27, 0.28, 0.29, 0.3, 0.31, 0.32, 0.33, 0.34]; // 16개 시·도
+  const r = judge({ outRatio: 0.33 }, { out: sidoDist, outUnit: '시·도' });
+  const s = r.signals.find((x) => x.id === 'out');
+  assert.equal(s.level, 'good');
+  assert.match(s.desc, /전국 시·도 16곳 중/);
+  assert.match(s.desc, /외부 수요 비중 큰 순 2위/); // 0.34 다음
+  assert.doesNotMatch(s.desc, /시군구/);
+  assert.equal(s.band.unit, '시·도');
+});
+
+test('judge: 시군구 분포로 볼 때는 종전처럼 시군구·상위 %로 쓴다', () => {
+  const dist = Array.from({ length: 200 }, (_, i) => i / 200);
+  const s = judge({ outRatio: 0.9 }, { out: dist }).signals.find((x) => x.id === 'out');
+  assert.match(s.desc, /전국 시군구 200곳 중 외부 수요 비중 큰 순 상위 10%/);
+  assert.equal(s.band.unit, '시군구');
+});
+
+test('judge: 비교 대상이 없는 값(전국)은 수치만 보여 주고 판정하지 않는다', () => {
+  const r = judge({ outRatio: 0.24, outNoJudge: '전국 값은 견줄 대상이 없어 판정하지 않음' }, { out: [0.1, 0.5, 0.9] });
+  const s = r.signals.find((x) => x.id === 'out');
+  assert.equal(s.level, null);
+  assert.equal(s.value, '24.0%');
+  assert.equal(s.desc, '전국 값은 견줄 대상이 없어 판정하지 않음');
+  assert.equal(s.band, undefined);
+});
+
+test('judge: 외지인 비중 설명 뒤에 집계 기준 안내(outNote)를 붙인다', () => {
+  const s = judge({ outRatio: 0.5, outNote: '외지인 = 이 시·도 밖에 사는 내국인' }, { out: [0.1, 0.5, 0.9] }).signals.find((x) => x.id === 'out');
+  assert.match(s.desc, / · 외지인 = 이 시·도 밖에 사는 내국인$/);
+});
+
+test('judge: 계산 근거(more)를 신호에 실어 화면에서 검산할 수 있게 한다', () => {
+  const r = judge({ closureRate: 0.1, yoy: 0.05, more: { closure: '계산: 직전 5년 폐업 10곳 ÷ (영업 90곳 + 폐업 10곳)', demand: '계산: 120 ÷ 100 − 1' } });
+  assert.equal(sig(r, 'closure').more, '계산: 직전 5년 폐업 10곳 ÷ (영업 90곳 + 폐업 10곳)');
+  assert.equal(sig(r, 'demand').more, '계산: 120 ÷ 100 − 1');
+  assert.equal(sig(r, 'survival').more, undefined);
+});
+
+test('judge: 포화도 계산 근거 — 방문자 ÷ 객실의 실제 숫자와 객실 범위를 넣은 방법(상한은 가정)을 밝힌다', () => {
+  const s = sig(judge({ sat: { vpr: 1369.5, dem: 19877078, rooms: 13531, cov: 0.4, nUnk: 413, pctLo: 0.58, pctHi: 0.82, n: 248, rng: { roomsLo: 14514, roomsHi: 25006, nUnk: 413, vprLo: 795, vprHi: 1370 } } }), 'sat');
+  assert.ok(s.more.includes('19,877,078명') && s.more.includes('14,514~25,006실'));
+  assert.ok(s.more.includes('413곳') && s.more.includes('가정'));
+  assert.ok(s.more.includes('연인원'));
+  assert.ok(s.desc.length < 90, s.desc); // 첫 줄은 짧은 결론만
+  const one = sig(judge({ sat: { vpr: 790.5, dem: 4269727, rooms: 5401, cov: 1, pctLo: 0.6, pctHi: 0.6, n: 248 } }), 'sat');
+  assert.ok(one.more.includes('4,269,727명') && one.more.includes('5,401실') && one.more.includes('신고'));
+});
+
+test('judge: 시·도의 외지인 비중은 순위만 보여 주고 판정하지 않는다(outRankOnly) — 시·도 넓이에 따라 달라지는 값', () => {
+  const sidoDist = [0.18, 0.2, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.27, 0.28, 0.29, 0.3, 0.31, 0.32, 0.33, 0.34];
+  const r = judge({ outRatio: 0.18, outRankOnly: '시·도 넓이에 따라 달라지는 값이라 판정에는 넣지 않습니다' }, { out: sidoDist, outUnit: '시·도' });
+  const s = sig(r, 'out');
+  assert.equal(s.level, null);
+  assert.equal(s.value, '18.0%');
+  assert.match(s.desc, /전국 시·도 16곳 중 외부 수요 비중 큰 순 16위/);
+  assert.match(s.desc, /판정에는 넣지 않습니다/);
+  assert.equal(s.band, undefined);
+  assert.equal(r.overall, null); // 점수에도 들어가지 않는다
+});
+
+test('pillLabel: 판정이 없는 신호는 이유에 맞는 말을 쓴다 — 전부 "자료 없음"이 아님', () => {
+  const base = { closureRate: null, survival: null, survN: 0, netRatio: null, yoy: null, outRatio: null };
+  const p = (m, id, dist) => pillLabel(sig(judge({ ...base, ...m }, dist), id));
+  assert.equal(p({ closureRate: 0.05 }, 'closure'), '좋음');
+  assert.equal(p({}, 'closure'), '자료 없음');
+  assert.equal(p({ sat: null }, 'sat'), '시군구 선택');
+  assert.equal(p({ sat: { vpr: 600, demMonths: 4 } }, 'sat'), '판정 보류');
+  assert.equal(p({ sat: { vpr: 600, cov: 0.2, nUnk: 8, hold: 'unbounded' } }, 'sat'), '판정 보류');
+  assert.equal(p({ outRatio: 0.24, outNoJudge: '전국 값은 견줄 대상이 없어 판정하지 않습니다' }, 'out'), '판정 안 함');
+  assert.equal(p({ outRatio: 0.2, outRankOnly: '판정에는 넣지 않습니다' }, 'out', { out: [0.1, 0.2, 0.3], outUnit: '시·도' }), '순위만');
+  assert.equal(p({ yoy: null, yoyNote: '신설 행정구역 — 자료가 4개월뿐이라 전년 비교 불가' }, 'demand'), '비교 불가');
+  assert.equal(p({ survival: 0.9, survN: 5 }, 'survival'), '판정 보류');
 });

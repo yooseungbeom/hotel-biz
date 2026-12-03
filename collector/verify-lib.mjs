@@ -44,6 +44,26 @@ export function checkSurvival(regions, sets, now = new Date()) {
   return { name: '5년 생존율 코호트 = 포인트 재계산', ok: !bad.length, detail: bad.join(',') };
 }
 
+/** 수집일 기준 직전 5년 폐업·3년 개폐업(regions.nat.recent) = 지도 포인트 재계산. recent가 없으면(구버전 집계) 통과 */
+export function checkRecent(regions, sets) {
+  const rc = regions.nat?.recent;
+  if (!rc?.asOf) return { name: '직전 5년 폐업·3년 개폐업 = 포인트 재계산', ok: true, detail: '집계에 recent 없음(구버전)' };
+  const back = (y) => { const d = new Date(`${rc.asOf}T00:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() - y); return d.toISOString().slice(0, 10); };
+  const c5 = back(5), c3 = back(3);
+  const got = { closed5: {}, opens3: {}, closes3: {} };
+  const bump = (o, k) => { o[k] = (o[k] || 0) + 1; };
+  for (const { idx, rows } of Object.values(sets)) for (const r of rows) {
+    const o = r[idx.open], c = r[idx.close], cat = r[idx.cat];
+    if (r[idx.status] === 'closed' && c && c <= rc.asOf) {
+      if (c > c5) bump(got.closed5, cat);
+      if (c > c3) bump(got.closes3, cat);
+    }
+    if (o && o > c3 && o <= rc.asOf) bump(got.opens3, cat);
+  }
+  const bad = ['closed5', 'opens3', 'closes3'].filter((k) => sortedJson(got[k]) !== sortedJson(rc[k]));
+  return { name: '직전 5년 폐업·3년 개폐업 = 포인트 재계산', ok: !bad.length, detail: bad.join(',') || `${rc.asOf} 기준` };
+}
+
 /** 비율 행들의 합계가 100%(±tol)인지 */
 export function checkPercentRows(name, rows, tol = 1) {
   const bad = rows.filter((a) => Math.abs(a.reduce((x, v) => x + (v || 0), 0) - 100) > tol);
@@ -77,16 +97,27 @@ export function checkRoomMix(roomMixFromParty, parties, maxRooms = 120) {
   return { name: '객실 환산 합 = 객실 수', ok: !bad, detail: `${parties.length * maxRooms}건 중 오류 ${bad}` };
 }
 
-/** 포화도: 환산(추정) 객실 ≤ 전체 객실, 비율 0~1, 비교 대상(pct)은 확보율 70%·추정 50% 기준을 지킴 */
+/**
+ * 포화도: 추정값이 없어야 한다(면적 환산 객실·환산표·값 하나짜리 백분위 금지). 신고율 0~1, 백분위 구간(pctLo ≤ pctHi)은 방문자 자료가
+ * 12개월인 곳에만, 미기재 업소가 있는 곳의 백분위에는 객실 범위(rng: 신고 객실 ≤ 하한 ≤ 상한)가 따라야 하고, 못 내면 보류 사유(hold)
+ */
 export function checkSaturation(sat) {
   const bad = [];
+  if (sat?.areaRooms) bad.push('areaRooms(면적 환산표)');
   for (const [k, v] of Object.entries(sat?.bySgg || {})) {
-    const est = v.roomsEst || 0;
-    if (est < 0 || est > v.rooms) bad.push(`${k}:est`);
-    if (v.cov != null && !(v.cov >= 0 && v.cov <= 1)) bad.push(`${k}:cov`); // cov는 2026-12-02부터
-    if (v.covObs != null && v.covObs > v.cov) bad.push(`${k}:covObs`);
-    if (v.pct != null && ((v.cov ?? 1) < 0.7 || est / v.rooms > 0.5)) bad.push(`${k}:pct`);
+    if (v.roomsEst != null || v.covObs != null) bad.push(`${k}:est`);
+    if (!(v.rooms >= 0)) bad.push(`${k}:rooms`);
+    if (v.cov != null && !(v.cov >= 0 && v.cov <= 1)) bad.push(`${k}:cov`);
+    if (v.pct != null) bad.push(`${k}:pct(옛 형식)`);
+    const hasPct = v.pctLo != null || v.pctHi != null;
+    if (hasPct && !(v.pctLo >= 0 && v.pctLo <= v.pctHi && v.pctHi <= 1)) bad.push(`${k}:pctLo~pctHi`);
+    if (hasPct && (v.demMonths || v.hold)) bad.push(`${k}:pct+보류`);
+    if (hasPct && v.nUnk && !v.rng) bad.push(`${k}:rng 없음`);
+    if (v.demMonths != null && !(v.demMonths >= 1 && v.demMonths < 12)) bad.push(`${k}:demMonths`);
+    if (v.stayPct != null && !(v.stayPct >= 0 && v.stayPct <= 1)) bad.push(`${k}:stayPct`);
+    if (v.rng && !(v.rooms <= v.rng.roomsLo && v.rng.roomsLo <= v.rng.roomsHi && v.rng.nUnk > 0)) bad.push(`${k}:rng`);
+    if (v.hold != null && !['small', 'unbounded'].includes(v.hold)) bad.push(`${k}:hold`);
   }
   const n = Object.keys(sat?.bySgg || {}).length;
-  return { name: '포화도 환산 객실·확보율 일관성', ok: n > 0 && !bad.length, detail: bad.length ? bad.slice(0, 5).join(',') : `시군구 ${n}곳` };
+  return { name: '포화도: 추정값 없음·신고율·범위 일관성', ok: n > 0 && !bad.length, detail: bad.length ? bad.slice(0, 5).join(',') : `시군구 ${n}곳` };
 }

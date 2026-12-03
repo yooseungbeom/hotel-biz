@@ -1,10 +1,10 @@
 // 한국관광공사 관광빅데이터(DataLab) — 기초지자체 방문자수 수집 → web/data/visitors.json
 // 사용: node collector/visitors.mjs [--months=24]
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { loadServiceKey } from './config.mjs';
-import { recentMonths, aggregateVisitors, restoreSaved } from './visitors-lib.mjs';
+import { recentMonths, aggregateVisitors, aggregateMetro, restoreSaved, lawdCodes, acceptCodes } from './visitors-lib.mjs';
 
 const KEY = loadServiceKey();
 if (!KEY) {
@@ -20,7 +20,9 @@ const args = Object.fromEntries(
 );
 const N_MONTHS = Number(args.months) || 24;
 
-const BASE = 'https://apis.data.go.kr/B551011/DataLabService/locgoRegnVisitrDDList';
+const SVC = 'https://apis.data.go.kr/B551011/DataLabService/';
+const OP_LOCAL = 'locgoRegnVisitrDDList'; // 기초지자체(시군구)
+const OP_METRO = 'metcoRegnVisitrDDList'; // 광역지자체(시·도) — 기초와 집계 기준이 달라 따로 받는다(기초 합산 불가)
 const ROWS = 9000; // 1개월 ≈ 792행×31일 ≈ 2.5만 → 3페이지
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,9 +32,9 @@ mkdirSync(OUT, { recursive: true });
 
 class NotRegistered extends Error {}
 
-async function fetchPage(startYmd, endYmd, pageNo, attempt = 1) {
+async function fetchPage(startYmd, endYmd, pageNo, attempt = 1, op = OP_LOCAL) {
   const url =
-    `${BASE}?serviceKey=${encodeURIComponent(KEY)}&numOfRows=${ROWS}&pageNo=${pageNo}` +
+    `${SVC}${op}?serviceKey=${encodeURIComponent(KEY)}&numOfRows=${ROWS}&pageNo=${pageNo}` +
     `&MobileOS=ETC&MobileApp=hotelbiz&startYmd=${startYmd}&endYmd=${endYmd}&_type=json`;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(90000) });
@@ -47,7 +49,7 @@ async function fetchPage(startYmd, endYmd, pageNo, attempt = 1) {
   } catch (e) {
     if (e instanceof NotRegistered || attempt >= 5) throw e;
     await new Promise((r) => setTimeout(r, 3000 * attempt));
-    return fetchPage(startYmd, endYmd, pageNo, attempt + 1);
+    return fetchPage(startYmd, endYmd, pageNo, attempt + 1, op);
   }
 }
 
@@ -99,8 +101,62 @@ if (!all.length) {
 }
 
 const aggs = aggregateVisitors(all, months);
+
+// 시군구 코드표(실거래·유치원 수집용)를 최신 달 자료로 다시 뽑는다 — 행정구역이 개편되면 자동으로 따라간다
+try {
+  const CODES = join(ROOT, 'collector', 'lawd-codes.json');
+  const lastYm = months[months.length - 1].replace('-', '');
+  const next = lawdCodes(all.filter((it) => String(it.baseYmd || '').startsWith(lastYm)));
+  const prev = existsSync(CODES) ? JSON.parse(readFileSync(CODES, 'utf8')) : null;
+  const same = prev && JSON.stringify(prev) === JSON.stringify(next);
+  if (same) console.log(`시군구 코드표: 변동 없음(${next.length}곳)`);
+  else if (acceptCodes(prev, next)) {
+    const had = new Set((prev || []).map((r) => r.code));
+    const has = new Set(next.map((r) => r.code));
+    writeFileSync(CODES, JSON.stringify(next, null, 1));
+    console.log(`시군구 코드표 갱신: ${prev?.length ?? 0} → ${next.length}곳 (새 코드 ${next.filter((r) => !had.has(r.code)).map((r) => `${r.code} ${r.name}`).join(', ') || '없음'} / 없어진 코드 ${(prev || []).filter((r) => !has.has(r.code)).map((r) => `${r.code} ${r.name}`).join(', ') || '없음'})`);
+  } else console.warn(`시군구 코드표: 새 표(${next.length}곳)가 기존(${prev?.length}곳)보다 크게 줄어 그대로 둡니다`);
+} catch (e) {
+  console.warn(`시군구 코드표 갱신 실패(${e?.message || e}) — 기존 표 유지`);
+}
+
+// 시·도·전국은 광역 공식 집계로 (실패하면 종전처럼 기초 합산을 쓰되 basis에 표시)
+const basis = { sgg: '기초지자체 집계', sido: '기초지자체 합산(광역 집계 수집 실패 — 공식 광역 값보다 큼)', nat: '기초지자체 합산(광역 집계 수집 실패)' };
+let sidoBreaks = {};
+try {
+  const metro = [];
+  for (const month of months) {
+    const [y, m] = month.split('-').map(Number);
+    const startYmd = `${month.replace('-', '')}01`;
+    const endYmd = `${month.replace('-', '')}${new Date(y, m, 0).getDate()}`;
+    let page = 1;
+    let got = 0;
+    let total = Infinity;
+    while (got < total) {
+      const b = await fetchPage(startYmd, endYmd, page, 1, OP_METRO);
+      total = Number(b.totalCount) || 0;
+      const items = itemsOf(b);
+      if (!items.length) break;
+      metro.push(...items);
+      got += items.length;
+      page += 1;
+    }
+  }
+  const mt = aggregateMetro(metro, months);
+  if (Object.keys(mt.sido).length >= 16) {
+    aggs.sido = mt.sido;
+    aggs.nat = mt.nat;
+    sidoBreaks = mt.breaks;
+    basis.sido = '광역지자체 집계';
+    basis.nat = '시·도 광역 집계의 합';
+    console.log(`광역 집계: ${metro.length} rows → 시·도 ${Object.keys(mt.sido).length}곳` + (Object.keys(sidoBreaks).length ? `, 기준 전환 ${JSON.stringify(sidoBreaks)}` : '') + (mt.overlapDropped ? `, 옛 코드 중복 행 ${mt.overlapDropped}개 제외` : ''));
+  } else console.warn(`광역 집계 시·도 수 부족(${Object.keys(mt.sido).length}) — 기초 합산 유지`);
+} catch (e) {
+  console.warn(`광역 집계 수집 실패(${e?.message || e}) — 시·도 값은 기초 합산으로 대체`);
+}
+
 const generated = new Date().toISOString();
-const body = JSON.stringify({ generated, months, ...aggs });
+const body = JSON.stringify({ generated, months, basis, sidoBreaks, ...aggs });
 writeFileSync(join(OUT, 'visitors.json'), body);
 mkdirSync(dirname(SAVED), { recursive: true });
 writeFileSync(SAVED, body);

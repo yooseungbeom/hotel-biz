@@ -412,8 +412,59 @@ test('ordinanceFor: 시도·시 조례 매칭 (구별 차등 포함)', async () 
   assert.equal(ordinanceFor({ sido: '서울특별시', sgg: '마포구' }).general.hard, 50);
   assert.equal(ordinanceFor({ sido: '경기도', sgg: '성남시 분당구' }).general.m, 400);
   assert.equal(ordinanceFor({ sido: '경기도', sgg: '성남시 중원구' }).general.m, 150);
-  assert.equal(ordinanceFor({ sido: '경상남도', sgg: '창원시 마산합포구' }).general.hard, 50);
   assert.equal(ordinanceFor({ sido: '경기도', sgg: '파주시' }), null);
+});
+
+// 2026-12-03 원문 3회 대조(본인·독립 추출·연혁본) 결과 반영
+test('ordinanceFor: 전남광주통합특별시 — 시·군은 자기 조례, 광주 조례는 옛 광주 5개 자치구에만', async () => {
+  const { ordinanceFor } = await import('../web/js/permit.mjs');
+  const J = '전남광주통합특별시';
+  assert.equal(ordinanceFor({ sido: J, sgg: '여수시' }).name, '여수시 도시계획 조례');
+  assert.equal(ordinanceFor({ sido: J, sgg: '여수시' }).general.m, 30);
+  assert.equal(ordinanceFor({ sido: J, sgg: '순천시' }), null); // 수록되지 않은 시 — 광주 조례를 끌어오면 안 됨
+  assert.equal(ordinanceFor({ sido: J, sgg: '담양군' }), null);
+  for (const gu of ['동구', '서구', '남구', '북구', '광산구']) assert.equal(ordinanceFor({ sido: J, sgg: gu }).name, '광주광역시 도시계획 조례');
+  assert.equal(ordinanceFor({ sido: '광주광역시', sgg: '북구' }).general.m, 100);
+  assert.equal(ordinanceFor({ sido: '경기도', sgg: '광주시' }), null); // 경기 광주시는 다른 지자체
+});
+
+test('ordinanceFor: 용도지역별 규칙 — 경주 근린·유통은 거리 미규정, 창원 50m는 일반상업만, 서울 유통상업 금지', async () => {
+  const { ordinanceFor } = await import('../web/js/permit.mjs');
+  const gj = { sido: '경상북도', sgg: '경주시' };
+  assert.equal(ordinanceFor(gj, false, '중심상업지역').general.m, 6);
+  assert.equal(ordinanceFor(gj, false, '일반상업지역').general.m, 6);
+  assert.ok(ordinanceFor(gj, false, '근린상업지역').undef);
+  assert.ok(ordinanceFor(gj, false, '유통상업지역').undef);
+  const ms = { sido: '경상남도', sgg: '창원시 마산합포구' };
+  assert.equal(ordinanceFor(ms, false, '일반상업지역').general.m, 50);
+  assert.equal(ordinanceFor(ms, false, '중심상업지역').general.m, 30);
+  assert.equal(ordinanceFor(ms, false, '근린상업지역').general.m, 30);
+  const jh = { sido: '경상남도', sgg: '창원시 진해구' };
+  assert.deepEqual(ordinanceFor(jh, false, '일반상업지역').general, { hard: 30, m: 50 });
+  assert.deepEqual(ordinanceFor(jh, false, '유통상업지역').general, { hard: 30, m: 30 });
+  assert.equal(ordinanceFor({ sido: '경상남도', sgg: '창원시 성산구' }, false, '일반상업지역').general.m, 30);
+  assert.ok(ordinanceFor({ sido: '서울특별시', sgg: '송파구' }, false, '유통상업지역').ban);
+  assert.ok(!ordinanceFor({ sido: '서울특별시', sgg: '송파구' }, false, '일반상업지역').ban);
+  const bd = { sido: '경기도', sgg: '성남시 분당구' };
+  assert.equal(ordinanceFor(bd, false, '일반상업지역').noOk, true); // 제39조 문구에 '밖' 누락 — 가능으로 올리지 않음
+  assert.ok(!ordinanceFor(bd, false, '중심상업지역').noOk);
+});
+
+test('ORDINANCES: 모든 항목에 식별자·공포번호·시행일(자동 개정 감시용), 천안·용인은 현행본 기준', async () => {
+  const { ORDINANCES, ordinanceFor } = await import('../web/js/permit.mjs');
+  for (const o of ORDINANCES) {
+    assert.match(o.id, /^[a-z]+$/, o.name);
+    assert.match(o.ver, /^제\d+호$/, o.name);
+    assert.match(o.date, /^\d{4}\.\d{1,2}\.\d{1,2}$/, o.name);
+  }
+  const ca = ordinanceFor({ sido: '충청남도', sgg: '천안시 동남구' });
+  assert.equal(ca.date, '2024.5.17');
+  assert.equal(ca.ver, '제2613호');
+  assert.ok(!ca.noOk);
+  const yi = ordinanceFor({ sido: '경기도', sgg: '용인시 기흥구' });
+  assert.equal(yi.date, '2026.12.2');
+  assert.equal(yi.ver, '제2820호');
+  assert.equal(yi.general.m, 35);
 });
 
 test('residentialDistance: 점-다각형 거리(m), 안쪽이면 0, 준주거 제외 거리 별도', async () => {
@@ -461,9 +512,53 @@ test('judgePermits: 거리 측정 없거나 조례 미수록 지역은 종전대
   assert.equal(by(judgePermits(comInput(250, { resDist: null })), 'motel').verdict, 'cond');
   assert.equal(by(judgePermits(comInput(250, { region: { sido: '경기도', sgg: '파주시' } })), 'motel').verdict, 'cond');
 });
-test('judgePermits: 확인 미완 조례(광주 등)는 멀어도 가능으로 올리지 않음', () => {
-  const m = by(judgePermits(comInput(900, { region: { sido: '광주광역시', sgg: '동구' } })), 'motel');
-  assert.equal(m.verdict, 'cond');
+test('judgePermits: 옛 광주 자치구는 (구)광주광역시 조례 100m가 계속 적용 — 근거에 특별법 부칙 표기', () => {
+  const m = by(judgePermits(comInput(900, { region: { sido: '전남광주통합특별시', sgg: '동구' } })), 'motel');
+  assert.equal(m.verdict, 'ok');
+  assert.ok(m.reasons.some((t) => t.includes('광주광역시 도시계획 조례') && t.includes('부칙 제10조')));
+  assert.equal(by(judgePermits(comInput(60, { region: { sido: '전남광주통합특별시', sgg: '동구' }, bldg: { mainUse: '업무시설', totArea: 900 } })), 'motel').verdict, 'no');
+});
+test('judgePermits: 여수(통합특별시 소속 시)는 여수시 조례 30m — 108m면 가능', () => {
+  const m = by(judgePermits(comInput(108, { region: { sido: '전남광주통합특별시', sgg: '여수시' } })), 'motel');
+  assert.equal(m.verdict, 'ok');
+  assert.ok(m.reasons.some((t) => t.includes('여수시 도시계획 조례')));
+  assert.ok(!m.reasons.some((t) => t.includes('광주광역시')));
+});
+test('judgePermits: 경주 근린·유통상업은 조례에 숙박 거리 규정이 없어 멀어도 조건부, 일반상업은 6m', () => {
+  const gj = { region: { sido: '경상북도', sgg: '경주시' } };
+  const near = by(judgePermits(comInput(500, { ...gj, zones: ['근린상업지역'] })), 'motel');
+  assert.equal(near.verdict, 'cond');
+  assert.ok(near.blockers.some((b) => b.text.includes('거리 규정이 없')));
+  assert.equal(by(judgePermits(comInput(500, { ...gj, zones: ['유통상업지역'] })), 'living').verdict, 'cond');
+  assert.equal(by(judgePermits(comInput(500, { ...gj, zones: ['일반상업지역'] })), 'motel').verdict, 'ok');
+});
+test('judgePermits: 창원 마산 — 일반상업 70m는 조건부(50m 기준), 중심상업 70m는 가능(30m 기준)', () => {
+  const ms = { region: { sido: '경상남도', sgg: '창원시 마산회원구' } };
+  assert.equal(by(judgePermits(comInput(70, { ...ms, zones: ['일반상업지역'] })), 'motel').verdict, 'cond');
+  assert.equal(by(judgePermits(comInput(70, { ...ms, zones: ['중심상업지역'] })), 'motel').verdict, 'ok');
+});
+test('judgePermits: 성남 일반상업은 조문 오기 의심으로 멀어도 조건부, 중심상업은 거리로 판정', () => {
+  const bd = { region: { sido: '경기도', sgg: '성남시 분당구' } };
+  const g = by(judgePermits(comInput(900, { ...bd, zones: ['일반상업지역'] })), 'motel');
+  assert.equal(g.verdict, 'cond');
+  assert.ok(g.blockers.some((b) => b.text.includes("'밖'")));
+  assert.equal(by(judgePermits(comInput(900, { ...bd, zones: ['중심상업지역'] })), 'motel').verdict, 'ok');
+});
+test('judgePermits: 천안은 현행본(2024.5.17) 50m로 판정 — 100m면 가능', () => {
+  const m = by(judgePermits(comInput(100, { region: { sido: '충청남도', sgg: '천안시 동남구' } })), 'motel');
+  assert.equal(m.verdict, 'ok');
+  assert.ok(m.reasons.some((t) => t.includes('2024.5.17') && t.includes('제2613호')));
+});
+test('judgePermits: 관광숙박(호텔·호스텔) 근거에는 일반·생활숙박용 이격거리 문구를 붙이지 않는다', () => {
+  const h = by(judgePermits(comInput(500)), 'hostel');
+  assert.ok(h.reasons.some((t) => t.includes('일반상업지역') && t.includes('가능')));
+  assert.ok(!h.reasons.some((t) => t.includes('이격거리')), h.reasons.join(' / '));
+});
+test('judgePermits: 복수 용도지역 문구는 법 제84조·시행령 제94조 기준(가장 넓은 면적·330㎡)', () => {
+  const r = by(judgePermits({ zones: ['일반상업지역', '제2종일반주거지역'], landuses: [], schoolDistM: 1000, bldg: comBldg }), 'hostel');
+  const t = r.reasons.join(' ');
+  assert.ok(t.includes('가장 넓은 면적') && t.includes('330㎡'), t);
+  assert.ok(!t.includes('과반'));
 });
 
 test('ruralStatus: 농촌 고시 제1·2호와 준농어촌', async () => {
@@ -494,4 +589,171 @@ test('judgePermits: 부산 자치구 자연녹지(개발제한구역 아님)는 
     region: { sido: '부산광역시', sgg: '해운대구' }, bldg: { mainUse: '단독주택', totArea: 120, isCollective: false } });
   assert.equal(by(r, 'urbanstay').verdict, 'ok');
   assert.equal(by(r, 'ruralstay').verdict, 'no');
+});
+
+// ── 2026-12-03 재검증에서 확인한 추가 규정 ─────────────────
+const seoulCom = (extra = {}) => comInput(500, extra); // 서울 일반상업, 주거지역 500m 밖(조례상 가능 거리)
+
+const nonLodging = { mainUse: '제2종근린생활시설', totArea: 900, violation: false, isCollective: false };
+test('overlay: 지구단위계획구역 — 숙박으로 용도변경·신축하려면 계획의 허용 용도가 우선(국토계획법 제54조), 기존 숙박시설은 참고 문구', () => {
+  const r = judgePermits(seoulCom({ bldg: nonLodging, landuses: [{ name: '지구단위계획구역', rel: '포함' }] }));
+  for (const biz of ['motel', 'living', 'hostel']) {
+    const v = by(r, biz);
+    assert.equal(v.verdict, 'cond', biz);
+    assert.ok(v.blockers.some((b) => b.cat === '지구단위계획' && b.level === 'cond' && b.text.includes('국토계획법 제54조')), biz);
+  }
+  // 이미 숙박시설인 건물: 판정은 그대로(관광숙박 가능), 근거에 참고 문구
+  const ex = by(judgePermits(seoulCom({ landuses: [{ name: '지구단위계획구역', rel: '포함' }] })), 'hostel');
+  assert.equal(ex.verdict, 'ok');
+  assert.ok(ex.reasons.some((t) => t.includes('지구단위계획')));
+});
+
+test('overlay: 경관지구·특정용도제한지구·보호지구는 조례로 숙박을 금지할 수 있는 용도지구 — 조건부', () => {
+  for (const [name, art] of [['역사문화특화경관지구', '제72조'], ['자연경관지구', '제72조'], ['특정용도제한지구', '제80조'], ['중요시설물보호지구', '제76조'], ['숙박시설제한지구', '제80조']]) {
+    const v = by(judgePermits(seoulCom({ bldg: nonLodging, landuses: [{ name, rel: '저촉' }] })), 'hostel');
+    assert.equal(v.verdict, 'cond', name);
+    const b = v.blockers.find((x) => x.cat === '용도지구');
+    assert.ok(b && b.text.includes(name) && b.text.includes(`국토계획법 시행령 ${art}`), `${name}: ${b?.text}`);
+  }
+  // 철도보호지구·중점경관관리구역은 용도 제한 지구가 아님
+  const v = by(judgePermits(seoulCom({ bldg: nonLodging, landuses: [{ name: '철도보호지구', rel: '저촉' }, { name: '중점경관관리구역', rel: '포함' }] })), 'hostel');
+  assert.ok(!v.blockers.some((x) => x.cat === '용도지구'));
+});
+
+test('overlay: 고도지구(높이만 제한)·접함 표기는 판정에 영향 없음, 주택 민박 업종에는 적용하지 않음', () => {
+  assert.equal(by(judgePermits(seoulCom({ landuses: [{ name: '고도지구', rel: '포함' }] })), 'hostel').verdict, 'ok');
+  assert.equal(by(judgePermits(seoulCom({ landuses: [{ name: '지구단위계획구역', rel: '접함' }] })), 'hostel').verdict, 'ok');
+  const house = judgePermits({ zones: ['제2종일반주거지역'], landuses: [{ name: '자연경관지구', rel: '포함' }], schoolDistM: 1000, isEupMyeon: false,
+    region: { sido: '서울특별시', sgg: '종로구' }, bldg: houseBldg });
+  assert.equal(by(house, 'urbanstay').verdict, 'ok');
+});
+
+test('overlay: 용도지역상 불가인 곳은 그대로 불가 — 지구단위계획구역은 참고 문구만', () => {
+  const v = by(judgePermits({ zones: ['제2종일반주거지역'], landuses: [{ name: '지구단위계획구역', rel: '포함' }], schoolDistM: 1000, bldg: officeBldg }), 'motel');
+  assert.equal(v.verdict, 'no');
+  assert.ok(v.reasons.some((t) => t.includes('지구단위계획')));
+});
+
+test('토지이용계획 조회 실패(null)면 공식 표기 없음으로 단정하지 않고 조건부(정보 부족)', () => {
+  const v = by(judgePermits(seoulCom({ landuses: null })), 'hostel');
+  assert.equal(v.verdict, 'cond');
+  assert.ok(v.blockers.some((b) => b.cat === '정보 부족' && b.text.includes('토지이용계획')));
+  assert.ok(!v.reasons.some((t) => t.includes('공식 표기 없음')));
+});
+
+test('교육환경: 거리 근사에는 대학이 없다는 점을 밝히고, 관광숙박은 시행령 제22조 제외 대상을 안내', () => {
+  const far = by(judgePermits(seoulCom()), 'hostel');
+  assert.ok(far.reasons.some((t) => t.includes('대학') && t.includes('공식 표기')));
+  const rel = by(judgePermits(seoulCom({ landuses: [{ name: '상대보호구역', rel: '포함' }] })), 'hostel');
+  assert.ok(rel.blockers.some((b) => b.text.includes('교육환경법 시행령 제22조') && b.text.includes('가족호텔')));
+  const motel = by(judgePermits(seoulCom({ landuses: [{ name: '상대보호구역', rel: '포함' }] })), 'motel');
+  assert.ok(!motel.blockers.some((b) => b.text.includes('가족호텔')));
+});
+
+test('checks: 숙박업 신고에 소방 완비증명서를 법정 서류처럼 쓰지 않는다(공중위생관리법 시행규칙 제3조)', () => {
+  const v = by(judgePermits(base), 'motel');
+  assert.ok(!v.checks.some((c) => c.includes('완비증명서 — 숙박업 신고 필수')));
+  assert.ok(v.checks.some((c) => c.includes('소방시설') && c.includes('소방서')));
+});
+
+test('checks·근거: 도시민박 등록기준은 별표1 제4호바목, 농어촌민박 규모·안전시설은 시행규칙 별표3', () => {
+  const u = by(judgePermits({ ...base, zones: ['제2종일반주거지역'], bldg: houseBldg }), 'urbanstay');
+  assert.ok(u.checks.some((c) => c.includes('관광진흥법 시행령 별표1 제4호바목')));
+  const big = by(judgePermits({ ...base, zones: ['제2종일반주거지역'], bldg: { ...houseBldg, totArea: 240 } }), 'urbanstay');
+  assert.ok(big.blockers.some((b) => b.text.includes('별표1 제4호바목')));
+  const r = by(judgePermits({ ...base, bldg: houseBldg, isEupMyeon: true }), 'ruralstay');
+  assert.ok(r.checks.some((c) => c.includes('휴대용 비상조명등') && c.includes('일산화탄소 경보기') && c.includes('농어촌정비법 시행규칙 별표3')));
+  const rbig = by(judgePermits({ ...base, bldg: { ...houseBldg, totArea: 240 }, isEupMyeon: true }), 'ruralstay');
+  assert.ok(rbig.blockers.some((b) => b.text.includes('농어촌정비법 시행규칙 별표3')));
+});
+
+test('ruralStatus: 어촌(수산업·어촌 발전 기본법 제3조제6호) — 동 지역 주거지역도 같은 동에 농어촌민박이 영업 중이면 확인 대상', async () => {
+  const { ruralStatus } = await import('../web/js/permit.mjs');
+  const rs = (region, zones, ruralNear, landuses = []) => ruralStatus({ region, zones, landuses, isEupMyeon: false, ruralNear });
+  const dh = { sido: '강원특별자치도', sgg: '동해시' };
+  const hit = rs(dh, ['제1종일반주거지역'], { dong: 5, dongName: '묵호진동', asOf: '2026-12-03' });
+  assert.equal(hit.s, 'maybe');
+  assert.ok(hit.why.includes('어촌') && hit.why.includes('5곳') && hit.why.includes('묵호진동'));
+  const none = rs({ sido: '강원특별자치도', sgg: '원주시' }, ['제2종일반주거지역'], { dong: 0, dongName: '단계동', asOf: '2026-12-03' });
+  assert.equal(none.s, 'not');
+  assert.ok(none.why.includes('농어촌민박이 없'));
+  // 상업·공업지역은 어촌 정의에서도 제외
+  assert.equal(rs(dh, ['일반상업지역'], { dong: 3, dongName: '천곡동' }).s, 'not');
+  // 광역시 자치구 자연녹지: 고시 2호는 아니지만 어촌일 수 있음
+  assert.equal(rs({ sido: '부산광역시', sgg: '해운대구' }, ['자연녹지지역'], { dong: 4, dongName: '송정동' }).s, 'maybe');
+  assert.equal(rs({ sido: '부산광역시', sgg: '해운대구' }, ['자연녹지지역'], { dong: 0, dongName: '반여동' }).s, 'not');
+  // 주변 자료가 없으면(구버전 데이터) 종전 판정을 유지하되 어촌 확인 문구를 붙인다
+  const old = rs({ sido: '충청남도', sgg: '천안시 서북구' }, ['제2종일반주거지역'], undefined);
+  assert.equal(old.s, 'not');
+  assert.ok(old.why.includes('어촌'));
+});
+
+test('judgePermits: 어촌 가능 동(농어촌민박 영업 사례 있음)의 단독주택 — 농어촌민박·도시민박 모두 조건부', () => {
+  const r = judgePermits({ zones: ['제1종일반주거지역'], landuses: [], schoolDistM: 1000, isEupMyeon: false,
+    region: { sido: '강원특별자치도', sgg: '동해시' }, ruralNear: { dong: 5, dongName: '묵호진동', asOf: '2026-12-03' }, bldg: houseBldg });
+  assert.equal(by(r, 'ruralstay').verdict, 'cond');
+  assert.equal(by(r, 'urbanstay').verdict, 'cond');
+});
+
+test('linkLaws: 시행규칙·추가 법령(건축법·수산업·어촌 발전 기본법)도 원문 링크', async () => {
+  const { linkLaws } = await import('../web/js/permit.mjs');
+  const h = decodeURI(linkLaws('농어촌정비법 시행규칙 별표3 · 공중위생관리법 시행규칙 제3조 · 수산업·어촌 발전 기본법 제3조제6호 · 교육환경법 시행령 제22조 · 건축법 제11조 · 국토계획법 시행령 제94조'));
+  assert.equal((h.match(/<a /g) || []).length, 6, h);
+  assert.ok(h.includes('/법령별표서식/(농어촌정비법시행규칙,별표3)'));
+  assert.ok(h.includes('/법령/공중위생관리법시행규칙/제3조'));
+  assert.ok(h.includes('/법령/수산업ㆍ어촌발전기본법/제3조'));
+  assert.ok(h.includes('/법령/교육환경보호에관한법률시행령/제22조'));
+  assert.ok(h.includes('/법령/건축법/제11조'));
+  assert.ok(h.includes('/법령/국토의계획및이용에관한법률시행령/제94조'));
+});
+
+// ── 법령·조례 자동 감시 결과 반영 ──
+test('judgePermits: 조례가 개정돼 표와 달라졌으면(자동 감시 changed) 거리가 충분해도 가능으로 올리지 않고, 가까워도 불가로 단정하지 않는다', async () => {
+  const { judgePermits: jp } = await import('../web/js/permit.mjs');
+  const watch = { ordinances: { '서울특별시 도시계획 조례': { status: 'changed', cur: { ver: '제10999호', date: '2027.3.1' }, upcoming: [] } } };
+  const far = by(jp(comInput(250)), 'motel');
+  assert.equal(far.verdict, 'ok'); // 감시 자료가 없으면 종전대로
+  const farW = by(jp(comInput(250, { lawWatch: watch })), 'motel');
+  assert.equal(farW.verdict, 'cond');
+  const txt = farW.blockers.map((b) => b.text).join(' ');
+  assert.match(txt, /2027.3.1/);
+  assert.match(txt, /제10999호/);
+  assert.match(txt, /개정 전 기준/);
+  const nearW = by(jp(comInput(10, { lawWatch: watch })), 'motel');
+  assert.equal(nearW.verdict, 'cond'); // 개정으로 거리가 줄었을 수 있어 불가로 단정하지 않음
+  // 변동 없음(same)이면 그대로
+  const same = { ordinances: { '서울특별시 도시계획 조례': { status: 'same', cur: { ver: '제10139호', date: '2026.7.13' }, upcoming: [] } } };
+  assert.equal(by(jp(comInput(250, { lawWatch: same })), 'motel').verdict, 'ok');
+});
+
+test('judgePermits: 조례로 숙박을 금지한 지역(서울 유통상업)도 조례가 개정됐으면 불가 대신 조건부로 낮춰 원문 확인을 안내', async () => {
+  const { judgePermits: jp } = await import('../web/js/permit.mjs');
+  // 숙박시설이 아닌 건물(용도변경이 필요한 경우) — 기존 숙박시설이면 영업 승계 가능성 때문에 원래도 조건부
+  const input = comInput(250, { zones: ['유통상업지역'], bldg: { mainUse: '업무시설', totArea: 900, violation: false, isCollective: false } });
+  assert.equal(by(jp(input), 'motel').verdict, 'no');
+  const watch = { ordinances: { '서울특별시 도시계획 조례': { status: 'changed', cur: { ver: '제10999호', date: '2027.3.1' }, upcoming: [] } } };
+  const w = by(jp({ ...input, lawWatch: watch }), 'motel');
+  assert.equal(w.verdict, 'cond');
+  assert.match(w.blockers.map((b) => b.text).join(' '), /개정 전 기준/);
+});
+
+test('lawWatchNote: 자동 대조 결과를 한 줄로 — 변동 없음·개정됨·시행 예정·대조 멈춤을 구분', async () => {
+  const { lawWatchNote } = await import('../web/js/permit.mjs');
+  const now = new Date('2026-12-04T09:00:00+09:00');
+  const ok = lawWatchNote({ generated: '2026-12-03T18:58:00.000Z', verifiedAt: '2026-12-03', summary: { total: 45, changed: [], upcoming: ['천안시 도시계획 조례 2027.2.1 시행 예정(제2990호)'], upcomingChanged: ['농어촌정비법 2027.10.28 제86조'], unknown: 0, ok: true } }, now);
+  assert.equal(ok.level, 'ok');
+  assert.match(ok.text, /45건 모두/);
+  assert.match(ok.text, /2026-12-03/);
+  assert.match(ok.text, /농어촌정비법 2027.10.28 제86조/);
+  const ch = lawWatchNote({ generated: '2026-12-03T18:58:00.000Z', verifiedAt: '2026-12-03', summary: { total: 45, changed: ['B시 도시계획 조례(제2호, 2027.1.1 시행)'], upcoming: [], upcomingChanged: [], unknown: 0, ok: false } }, now);
+  assert.equal(ch.level, 'warn');
+  assert.match(ch.text, /B시 도시계획 조례/);
+  assert.match(ch.text, /개정 전 기준/);
+  const stale = lawWatchNote({ generated: '2026-11-20T18:58:00.000Z', verifiedAt: '2026-12-03', summary: { total: 45, changed: [], upcoming: [], upcomingChanged: [], unknown: 0, ok: true } }, now);
+  assert.equal(stale.level, 'warn');
+  assert.match(stale.text, /멈춤/);
+  const unk = lawWatchNote({ generated: '2026-12-03T18:58:00.000Z', verifiedAt: '2026-12-03', lastOk: '2026-12-02T18:58:00.000Z', summary: { total: 45, changed: [], upcoming: [], upcomingChanged: [], unknown: 45, ok: false } }, now);
+  assert.equal(unk.level, 'warn');
+  assert.match(unk.text, /대조하지 못/);
+  assert.equal(lawWatchNote(null, now).level, 'none');
 });

@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write # 실거래 누적 데이터(data/trades) 자동 커밋
+  issues: write # 법령·조례 개정, 자료 갱신 지연을 이슈로 알림
   pages: write
   id-token: write
 
@@ -115,6 +116,11 @@ jobs:
         env:
           KOSIS_KEY: ${{ secrets.KOSIS_KEY }}
         run: node collector/kosis-kor.mjs
+      - name: 법령·조례 자동 대조 (국가법령정보센터 — 인증키 불필요, 실패해도 배포 진행)
+        if: steps.plan.outputs.collect == 'true'
+        continue-on-error: true
+        timeout-minutes: 15
+        run: node collector/lawwatch.mjs
       - name: 누적 데이터를 배포 폴더로 복사 (수집 성패와 무관)
         if: steps.plan.outputs.collect == 'true'
         run: |
@@ -126,21 +132,36 @@ jobs:
           if [ -f data/ivs-2026q.json ]; then cp -f data/ivs-2026q.json web/data/ivs-2026q.json; fi
           if [ -f data/kor-lodging.json ]; then cp -f data/kor-lodging.json web/data/kor-lodging.json; fi
           if [ -f data/stations.json ]; then cp -f data/stations.json web/data/stations.json; fi
+          # 법령 대조가 통째로 실패해 결과 파일이 없으면 마지막 성공본을 싣는다(화면에 마지막 대조일이 보이게)
+          if [ ! -f web/data/lawwatch.json ] && [ -f data/lawwatch.json ]; then cp -f data/lawwatch.json web/data/lawwatch.json; fi
       - name: 유치원 좌표 수집·합치기 (유치원알리미, 주 1회 갱신)
         if: steps.plan.outputs.collect == 'true'
         continue-on-error: true
         env:
           KINDER_API_KEY: ${{ secrets.KINDER_API_KEY }}
         run: node collector/kindergartens.mjs
+      - name: 자료 현황 집계 (무엇이 언제 기준인지 — 화면의 '자료 현황')
+        if: steps.plan.outputs.collect == 'true'
+        continue-on-error: true
+        run: node collector/sources.mjs
+      - name: 자동 감시 알림 (법령·조례 개정, 자료 갱신 지연 → 이슈 등록, 같은 내용은 한 번만)
+        if: steps.plan.outputs.collect == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node collector/notify.mjs
       - name: 누적 데이터 커밋 (실거래 증분)
         if: steps.plan.outputs.collect == 'true'
         continue-on-error: true
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/trades data/trades-state.json data/schools data/visitors.json data/ivs-lodging.json data/kor-lodging.json 2>/dev/null || true
+          # 없는 경로가 하나라도 있으면 git add 전체가 실패하므로 있는 것만 하나씩 담는다
+          for f in data/trades data/trades-state.json data/schools data/visitors.json data/ivs-lodging.json data/kor-lodging.json data/lawwatch.json data/notify-state.json collector/lawd-codes.json; do
+            if [ -e "$f" ]; then git add "$f" || true; fi
+          done
           if ! git diff --cached --quiet; then
-            git commit -m "data: 실거래·학교·방문자 누적 갱신 [skip ci]"
+            git commit -m "data: 실거래·학교·방문자·법령 대조 누적 갱신 [skip ci]"
             git pull --rebase origin main && git push origin HEAD:main
           fi
       - name: 배포 전 데이터 검증 (실패 시 배포 중단)

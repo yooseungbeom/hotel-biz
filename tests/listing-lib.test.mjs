@@ -576,3 +576,37 @@ test('nearestStations: 직선거리 가까운 순 k개, 반경 밖은 제외', (
   assert.deepEqual(r[1].lines, ['2호선', '9호선']);
   assert.deepEqual(nearestStations(37.5, 127, null), []);
 });
+
+// 2026-12-03 실측: 브이월드 지번(PARCEL) 지오코딩의 level4LC는 19자리 PNU(법정동 10 + 필지구분 1 + 본번 4 + 부번 4), level5에는 '산' 표기가 없다
+test('geocode: 지번 응답의 19자리 PNU를 그대로 쓴다 — 역지오코딩 없이 산 지번도 정확히', async () => {
+  let calls = 0;
+  const g = await geocode('경기 가평군 설악면 회곡리 산 1', 'KEY', async () => {
+    calls += 1;
+    return { response: { status: 'OK',
+      refined: { text: '경기도 가평군 설악면 회곡리 산 1-1', structure: { level1: '경기도', level2: '가평군', level4L: '회곡리', level4LC: '4182031023200010001', level5: '1-1' } },
+      result: { point: { x: '127.4643', y: '37.7059' } } } };
+  });
+  assert.equal(calls, 1); // 좌표로 지번을 다시 묻지 않는다
+  assert.equal(g.pnu, '4182031023200010001');
+  assert.equal(g.sigunguCd, '41820');
+  assert.equal(g.bjdongCd, '31023');
+  assert.equal(g.bun, '0001');
+  assert.equal(g.ji, '0001');
+  assert.equal(g.road, null); // 지번으로 찾았으니 '도로명 → 지번' 표기를 하지 않는다
+  assert.equal(g.dong, '회곡리');
+});
+
+test('PERMIT_EXPIRY_NOTE: 건축허가 뒤 착공 기한은 2년(건축법 제11조제7항)', async () => {
+  const { PERMIT_EXPIRY_NOTE } = await import('../web/js/listing-lib.mjs');
+  assert.ok(PERMIT_EXPIRY_NOTE.includes('2년') && PERMIT_EXPIRY_NOTE.includes('건축법 제11조'));
+  assert.ok(!PERMIT_EXPIRY_NOTE.includes('1년 안에'));
+});
+
+test('ruralNearFor: 같은 시군구·법정동의 영업 중 농어촌민박 수(동 지역만 수록한 색인)', async () => {
+  const { ruralNearFor } = await import('../web/js/listing-lib.mjs');
+  const idx = { generated: '2026-12-03T00:00:00Z', bySgg: { '강원|동해시': { 묵호진동: 12, 어달동: 3 } } };
+  assert.deepEqual(ruralNearFor(idx, '강원', '동해시', '묵호진동'), { dong: 12, dongName: '묵호진동', asOf: '2026-12-03' });
+  assert.deepEqual(ruralNearFor(idx, '강원', '동해시', '천곡동'), { dong: 0, dongName: '천곡동', asOf: '2026-12-03' });
+  assert.equal(ruralNearFor(null, '강원', '동해시', '묵호진동'), undefined); // 색인이 없으면 근거 없음
+  assert.equal(ruralNearFor(idx, '강원', '동해시', ''), undefined);
+});

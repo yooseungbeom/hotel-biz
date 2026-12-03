@@ -4,11 +4,11 @@ import {
   geocode, fetchBldg, toPermitBldg, fetchLanduse,
   zonesFrom, nearestSchool, tradesNear, onbidNear, isEupMyeon, eupMyeonFromText, onbidAddress, onbidBidLabel, fairPriceRange, fetchLandInfo,
   fetchPermits, permitPipeline, fetchStores, sidosNear, licensedNear, ivsFor, nearestStations,
-  fetchSeptic,
+  fetchSeptic, PERMIT_EXPIRY_NOTE, ruralNearFor,
 } from './listing-lib.mjs';
 import { loadMapIndex, loadMapSido, loadIvs } from './data.mjs';
 import { quarterCompare, ivsBrief, ivsBriefHtml, ivsAboutHtml, IVS_SCOPE, korBrief, korBriefHtml, korPaid } from './ivs.mjs';
-import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts, linkLaws, ordinanceFor, residentialDistance, ORD_SEARCH_RADIUS } from './permit.mjs';
+import { judgePermits, BIZ_OPTIONS, filterVerdicts, USE_OPTIONS, summarizeVerdicts, linkLaws, ordinanceFor, residentialDistance, ORD_SEARCH_RADIUS, lawWatchNote } from './permit.mjs';
 import { fmtEokManwon } from './format.mjs';
 import { openLocation } from './locmap.mjs';
 
@@ -32,6 +32,17 @@ const HEADLINE = {
 
 let schools = null;
 let onbid = null;
+let ruralDongs; // 동 지역 농어촌민박 색인(rural-dongs.json) — 어촌 등 동 지역 농어촌 판단의 실데이터 근거
+let lawWatch; // 법령·조례 자동 대조 결과(lawwatch.json) — 조례가 개정됐으면 판정을 낮추고 카드에 알린다
+const lawWatchMap = () => (lawWatch?.ordinances ? { ordinances: Object.fromEntries(lawWatch.ordinances.map((o) => [o.name, o])) } : null);
+function renderLawWatch() {
+  const el = $('law-watch-note');
+  if (!el) return;
+  const n = lawWatchNote(lawWatch);
+  el.textContent = n.text;
+  el.className = n.level === 'warn' ? 'nat-warn' : 'chart-note';
+  el.hidden = false;
+}
 const tradesCache = new Map();
 let ctx = {}; // 마지막 조회 컨텍스트 (수동입력 재판정용)
 
@@ -107,10 +118,12 @@ let lastVerdicts = null;
 
 /** 상업지역 매물: 이격거리 조례가 있는 지역이면 브이월드 용도지역 도형으로 가장 가까운 주거지역 경계까지 거리 측정 */
 async function fetchResDist(geo, key, c) {
-  if (!c.zones.some((z) => /상업/.test(z))) return null;
-  const o = ordinanceFor(c.region, c.eupMyeon === true);
-  if (!o || o.none) return null;
-  const R = ORD_SEARCH_RADIUS(o);
+  // 상업지역 세분(중심·일반·근린·유통)별 규정 가운데 거리로 판정하는 것만 — 숙박 금지·거리 미규정 지역은 측정하지 않는다
+  const os = c.zones.filter((z) => /상업/.test(z))
+    .map((z) => ordinanceFor(c.region, c.eupMyeon === true, z))
+    .filter((o) => o && !o.none && !o.ban && !o.undef);
+  if (!os.length) return null;
+  const R = Math.max(...os.map((o) => ORD_SEARCH_RADIUS(o)));
   const dLat = R / 110540, dLng = R / (111320 * Math.cos((geo.lat * Math.PI) / 180));
   const box = `BOX(${geo.lng - dLng},${geo.lat - dLat},${geo.lng + dLng},${geo.lat + dLat})`;
   const j = await jsonp(`https://api.vworld.kr/req/data?service=data&request=GetFeature&data=LT_C_UQ111&key=${key}&domain=${location.hostname}` +
@@ -126,8 +139,9 @@ function judgeAndRender(bldg, unitArea, unitUse = null) {
     zones: ctx.zones, landuses: ctx.landuses, schoolDistM: ctx.schoolDistM,
     nearSchool: ctx.nearSchool, kinderIncluded: !!schools?.some((s) => s.kind === 'kinder'),
     bldg, unitArea, unitUse, isEupMyeon: ctx.eupMyeon, septic: ctx.septic,
-    region: ctx.region, resDist: ctx.resDist,
+    region: ctx.region, resDist: ctx.resDist, ruralNear: ctx.ruralNear, lawWatch: lawWatchMap(),
   });
+  renderLawWatch();
   renderVerdicts(filterVerdicts(lastVerdicts, $('listing-biz').value));
 }
 
@@ -204,7 +218,7 @@ function renderPermits(p, geo) {
     : '';
   $('permits-hint').textContent = `· ${dong} · 최근 3년`;
   $('permits-source').innerHTML = `ℹ️ 출처: 국토교통부 건축HUB 건축인허가(세움터) — ${esc(dong)}의 인허가 ${Number(p.scanned || 0).toLocaleString('ko-KR')}건(갱신일 ${day8(p.from)}~${day8(p.to)}) 중 주용도 '숙박시설'(일반·생활·관광숙박 포함) ${p.items.length}건.`
-    + ' 신축 공급 예정 = 신축 허가·착공 후 아직 사용승인이 없는 건(허가 후 1년 안에 착공하지 않으면 허가가 취소될 수 있어 — 건축법 제11조 — 모두 지어진다는 보장은 없음).'
+    + ` 신축 공급 예정 = 신축 허가·착공 후 아직 사용승인이 없는 건(${PERMIT_EXPIRY_NOTE}).`
     + ' 용도변경·증축·대수선은 건물 일부(호실)일 수 있어 공급 면적에 넣지 않았고, 표의 면적은 건물 전체 연면적입니다.'
     + (p.truncated ? ' ⚠️ 인허가가 매우 많은 동이라 최근 2,000건까지만 확인했습니다.' : '')
     + (rows.length ? '' : ' 이 동에서는 최근 3년간 숙박시설 인허가가 없습니다.');
@@ -451,6 +465,8 @@ async function analyze() {
     fetchLanduse(geo.pnu, key, jsonp),
     fetchBldg(geo).catch(() => null),
     schools ? null : loadJson('data/schools.json').then((j) => { schools = j?.items || []; }),
+    ruralDongs !== undefined ? null : loadJson('data/rural-dongs.json').then((j) => { ruralDongs = j; }),
+    lawWatch !== undefined ? null : loadJson('data/lawwatch.json').then((j) => { lawWatch = j; }),
   ]);
   ctx.landuses = landuses;
   ctx.zones = zonesFrom(landuses);
@@ -461,6 +477,7 @@ async function analyze() {
   ctx.nearSchool = nearestSchool(geo.lat, geo.lng, schools);
   ctx.schoolDistM = ctx.nearSchool?.distM ?? null;
   ctx.region = { sido: geo.sido || '', sgg: geo.sgg || '' };
+  ctx.ruralNear = ruralNearFor(ruralDongs, SIDO_SHORT[geo.sido], geo.sgg, geo.dong);
   ctx.resDist = await fetchResDist(geo, key, ctx).catch(() => null);
   status(geo.renamedFrom ? `ℹ️ 입력 주소(${geo.renamedFrom})는 행정구역 개편 전 표기라, 같은 지번의 현재 주소(${geo.text})로 조회했습니다.` : '');
 
